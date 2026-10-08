@@ -12,6 +12,7 @@ import {
 } from "./model";
 import { validateAnalysis, type Providers } from "./providers";
 import { endpointEvidence, endpointSource, evidenceSource } from "./evidence";
+import { knownSourceDate, markdownIdentity, markdownTitle } from "./markdown";
 
 export class InputError extends Error {
   constructor(
@@ -187,7 +188,26 @@ export class Organizer {
       const digest = Buffer.from(
         await crypto.subtle.digest("SHA-256", bytes),
       ).toString("hex");
-      const prior = this.store.read().sources.find((s) => s.digest === digest);
+      const markdown = extension === ".md" ? new TextDecoder().decode(bytes) : undefined;
+      const identity = markdown !== undefined ? markdownIdentity(file.name, markdown, digest) : undefined;
+      const prior = this.store.read().sources.find((s) => identity?.notionPageId
+        ? s.notionPageId === identity.notionPageId
+        : s.digest === digest && (identity ? s.type === "note" && !s.notionPageId : s.type === "journal"));
+      if (prior && identity && prior.digest !== digest) {
+        if (this.jobs.has(prior.id)) throw new InputError("Wait for this note to finish processing before importing an updated version.");
+        const version = (prior.sourceVersion || 1) + 1;
+        const originalFile = `${prior.id}.v${version}.md`;
+        await Bun.write(join(this.store.directory, "originals", originalFile), bytes);
+        const updated = this.store.update((state) => {
+          const source = state.sources.find((s) => s.id === prior.id)!;
+          source.versions = [...(source.versions || []), { text: source.text, digest: source.digest, segments: source.segments, at: source.importedAt || source.createdAt, originalFile: source.originalFile, version: source.sourceVersion || 1 }];
+          Object.assign(source, identity, { recordedAt: identity.recordedAt || source.recordedAt, text: markdown!, digest, sourceVersion: version, originalFile, title: markdownTitle(file.name, markdown!), fileName: file.name, importedAt: now(), status: "saved", error: undefined, analyzedDigest: undefined });
+          return source;
+        });
+        result.sources.push(updated);
+        if (batch) batch.sourceIds.push(updated.id);
+        continue;
+      }
       if (prior) {
         result.duplicates++;
         result.sources.push(prior);
@@ -208,9 +228,16 @@ export class Organizer {
         segments: [],
         status: "saved",
         fileName: file.name,
+        sourceVersion: 1,
+        importedAt: now(),
+        ...identity,
         batchId: batch?.id,
         threadId: mode === "current" ? threadId : undefined,
       };
+      if (markdown !== undefined) {
+        source.origin = "notion";
+        source.title = markdownTitle(file.name, markdown);
+      }
       if (audio) {
         source.audioFile = source.id + extension;
         source.audioType = file.type || "application/octet-stream";
@@ -228,6 +255,7 @@ export class Organizer {
           try {
             const original = await companion.text();
             const p = /\.json$/i.test(companion.name) ? JSON.parse(original) : { text: original };
+            source.recordedAt = knownSourceDate(p.recorded_at || p.recordedAt || p.created_time);
             source.text = typeof p.text === "string" ? p.text : typeof p.content === "string" ? p.content : "";
             source.segments = Array.isArray(p.segments)
               ? p.segments
@@ -263,6 +291,7 @@ export class Organizer {
         if (extension === ".json") {
           try {
             const parsed = JSON.parse(original);
+            source.recordedAt = knownSourceDate(parsed.recorded_at || parsed.recordedAt || parsed.created_time);
             source.text =
               typeof parsed.text === "string"
                 ? parsed.text
@@ -365,7 +394,7 @@ export class Organizer {
         if (x) {
           const failedStage = x.status;
           x.status = "failed";
-          x.error = failedStage === "transcribing"
+          x.error = error instanceof InputError ? error.message : failedStage === "transcribing"
             ? "Transcription could not complete. Your recording is saved; check transcription configuration, retry, or add a transcript."
             : "Analysis could not complete. Your source is saved; check analysis configuration, retry, or organize manually.";
         }
@@ -388,6 +417,8 @@ export class Organizer {
   }
   editSource(sourceId: string, patch: { title?: string; text?: string }) {
     const source = this.source(sourceId);
+    if (source.origin === "notion" && patch.text !== undefined && patch.text !== source.text)
+      throw new InputError("Notion owns this note's text. Edit it in Notion and import or sync its updated version; local annotations remain attached.");
     if (this.jobs.has(sourceId))
       throw new InputError(
         "Wait for processing to finish before editing the transcript.",

@@ -22,6 +22,12 @@ export type Source = {
   createdAt: string;
   digest: string;
   fileName?: string;
+  notionPageId?: string;
+  notionUrl?: string;
+  importIdentity?: string;
+  identityWarning?: string;
+  importedAt?: string;
+  recordedAt?: string;
   audioFile?: string;
   audioType?: string;
   originalFile?: string;
