@@ -27,6 +27,7 @@ const labels: Record<string, string> = {
   goal: "Direction",
   achievement: "Achievements",
   happy: "Happy moments",
+  cue: "Recall cues",
   context: "Needs context",
 };
 const navigation = [
@@ -415,7 +416,7 @@ export default function Organizer() {
             return <section key={lane}>
               <h3>{lane}<small>{inLane.length} total</small></h3>
               {inLane.slice(0, 2).map((item) => {
-                const next = tasks.find((task) => task.parentId === item.id && !task.done);
+                const next = tasks.find((task) => task.id === item.nextTaskId && task.parentId === item.id && !task.done) || tasks.find((task) => task.parentId === item.id && !task.done);
                 return <article className="oa-work-card" key={item.id}>
                   <div className="oa-home-card-top"><span className="oa-eyebrow">{item.kind}</span>
                     <select disabled={busy} aria-label={`Priority for ${item.title}`} value={item.lane} onChange={(event) => void act(() => call(`items/${item.id}`, "PATCH", { lane: event.target.value }))}>
@@ -437,7 +438,8 @@ export default function Organizer() {
             {work.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select></label>
           {chosen && <div>
-            <h3>{chosen.title}</h3><p>{chosen.description || "No starting context saved yet."}</p>
+            <h3>{chosen.title}</h3><p>{chosen.motivation || chosen.description || "No starting context saved yet."}</p>
+            {chosen.currentState && <p><strong>Current state:</strong> {chosen.currentState}</p>}{chosen.outcome && <p><strong>Desired outcome:</strong> {chosen.outcome}</p>}
             {chosen.quote && <blockquote>{chosen.quote}</blockquote>}
             {sourceButton(chosen.sourceId, "Read starting source")}
             <div className="oa-home-task-list">
@@ -1174,6 +1176,7 @@ export default function Organizer() {
                 </button>
               )}
             </div>
+            <section className="oa-work-progress"><h2>Progress toward the outcome</h2><p><strong>Current state:</strong> {w.currentState || "Not recorded yet."}</p><p><strong>Desired outcome:</strong> {w.outcome || "Not recorded yet."}</p><p><strong>Motivation:</strong> {w.motivation || w.description || "Not recorded yet."}</p><label>One next task<select disabled={busy} value={w.nextTaskId || ""} onChange={(event) => void act(() => call(`items/${w.id}`, "PATCH", { nextTaskId: event.target.value }))}><option value="">No task selected</option>{tasks.filter((task) => task.parentId === w.id && !task.done).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label></section>
             <section>
               <div className="oa-section-heading">
                 <h2>Next steps</h2>
@@ -1962,6 +1965,7 @@ export default function Organizer() {
                 kind: String(f.get("kind")),
                 ...(["learning", "example"].includes(String(f.get("kind"))) ? { topicIds: f.getAll("topicIds").map(String) } : {}),
                 ...(String(f.get("kind")) === "example" ? { event: String(f.get("event") || ""), meaning: String(f.get("meaning") || ""), lesson: String(f.get("lesson") || ""), eventDate: String(f.get("eventDate") || ""), reuseEligible: f.has("reuseEligible") } : {}),
+                ...(["project", "idea"].includes(String(f.get("kind"))) ? { currentState: String(f.get("currentState") || ""), outcome: String(f.get("outcome") || ""), motivation: String(f.get("motivation") || ""), nextTaskId: String(f.get("nextTaskId") || "") } : {}),
                 parentId: String(f.get("parentId") || ""),
                 lane: String(f.get("lane")),
                 status: "confirmed",
@@ -2020,6 +2024,7 @@ export default function Organizer() {
             </label>
             {["learning", "example"].includes(modal.kind || "") && <fieldset className="oa-topic-picker"><legend>Learning topics</legend>{(state!.topics || []).map((topic) => <label className="oa-check" key={topic.id}><input type="checkbox" name="topicIds" value={topic.id} defaultChecked={modal.topicIds?.includes(topic.id)} />{topic.title}</label>)}{!state!.topics?.length && <p className="oa-muted">Create a topic in Learnings when you want to group this thought.</p>}</fieldset>}
             {modal.kind === "example" && <><label>What happened<textarea name="event" defaultValue={modal.event} rows={3} /></label><label>Why it mattered<textarea name="meaning" defaultValue={modal.meaning} rows={2} /></label><label>Lesson from this experience<textarea name="lesson" defaultValue={modal.lesson} rows={2} /></label><label>Actual event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label><label className="oa-check"><input type="checkbox" name="reuseEligible" defaultChecked={modal.reuseEligible !== false} />Allow this example in relevant assistance</label></>}
+            {["project", "idea"].includes(modal.kind || "") && <><label>Current state<textarea name="currentState" defaultValue={modal.currentState} rows={2} /></label><label>Desired outcome<textarea name="outcome" defaultValue={modal.outcome} rows={2} /></label><label>Why you started<textarea name="motivation" defaultValue={modal.motivation} rows={2} /></label><label>One next task<select name="nextTaskId" defaultValue={modal.nextTaskId || ""}><option value="">No task selected</option>{tasks.filter((task) => task.parentId === modal.id && !task.done).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label></>}
             <label>
               Project or idea this belongs to
               <select name="parentId" defaultValue={modal.parentId || ""}>
