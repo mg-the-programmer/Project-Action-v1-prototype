@@ -1,0 +1,268 @@
+import { resolve, join } from "node:path";
+import { Store } from "./store";
+import { Organizer, InputError } from "./service";
+import { ConfiguredProviders } from "./providers";
+import type { Providers } from "./providers";
+import { now } from "./model";
+
+const root = resolve(import.meta.dir, "..");
+export function createApplication(
+  directory = join(root, ".local", "organizer"),
+  providers: Providers = new ConfiguredProviders(),
+) {
+  const store = new Store(directory),
+    app = new Organizer(store, providers);
+  const json = (value: unknown, status = 200) =>
+    Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+  async function fetchRequest(request: Request): Promise<Response> {
+    const url = new URL(request.url),
+      path = url.pathname;
+    if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
+      return json({ detail: "Local access only." }, 403);
+    const origin = request.headers.get("origin");
+    if (origin && origin !== url.origin)
+      return json(
+        { detail: "Open the application from its local address." },
+        403,
+      );
+    try {
+      if (path === "/api/workspace" && request.method === "GET")
+        return json({
+          ...store.read(),
+          configuration: {
+            ai: providers.configured,
+            transcription:
+              !!process.env.OPENAI_API_KEY || !!process.env.ELEVENLABS_API_KEY,
+            notion: false,
+            storage: "this-computer",
+          },
+        });
+      if (path === "/api/threads" && request.method === "POST") {
+        const b = await request.json();
+        return json(app.createThread(b.title), 201);
+      }
+      if (path === "/api/upload" && request.method === "POST") {
+        const form = await request.formData();
+        const files = form
+          .getAll("files")
+          .filter((f): f is File => f instanceof File);
+        return json(
+          await app.upload(
+            files,
+            String(form.get("mode") || "historical"),
+            String(form.get("threadId") || ""),
+            String(form.get("title") || ""),
+            String(form.get("text") || ""),
+          ),
+          201,
+        );
+      }
+      let match = path.match(/^\/api\/sources\/([\w-]+)(?:\/(retry|audio))?$/);
+      if (match) {
+        const source = app.source(match[1]);
+        if (match[2] === "retry" && request.method === "POST") {
+          app.retry(source.id);
+          return json({ queued: true });
+        }
+        if (match[2] === "audio" && request.method === "GET") {
+          if (!source.audioFile)
+            return json(
+              { detail: "No audio was supplied for this journal." },
+              404,
+            );
+          return new Response(
+            Bun.file(join(directory, "audio", source.audioFile)),
+            {
+              headers: {
+                "Cache-Control": "private, no-store",
+                "Content-Type": source.audioType || "application/octet-stream",
+              },
+            },
+          );
+        }
+        if (!match[2] && request.method === "PATCH") {
+          app.editSource(source.id, await request.json());
+          return json(app.source(source.id));
+        }
+      }
+      match = path.match(/^\/api\/threads\/([\w-]+)\/(finish|reopen)$/);
+      if (match && request.method === "POST") {
+        if (match[2] === "finish") {
+          const b = await request.json();
+          app.finish(match[1], !!b.manual);
+          return json({ queued: true });
+        }
+        store.update((s) => {
+          const t = s.threads.find((t) => t.id === match![1]);
+          if (!t || t.busy)
+            throw new InputError("Reflection is unavailable or processing.");
+          t.status = "reflecting";
+          t.error = undefined;
+        });
+        return json({ reopened: true });
+      }
+      if (path === "/api/items" && request.method === "POST")
+        return json(app.addItem(await request.json()), 201);
+      match = path.match(/^\/api\/items\/([\w-]+)$/);
+      if (match && request.method === "PATCH")
+        return json(app.editItem(match[1], await request.json()));
+      if (path === "/api/links" && request.method === "POST") {
+        const b = await request.json();
+        return json(app.addLink(b.from, b.to, b.label), 201);
+      }
+      match = path.match(/^\/api\/links\/([\w-]+)$/);
+      if (match && request.method === "PATCH") {
+        const b = await request.json();
+        return json(app.reviewLink(match[1], b.status, b.comment));
+      }
+      if (path === "/api/preferences" && request.method === "PATCH") {
+        const b = await request.json();
+        store.update((s) => {
+          s.preferences.sections = Array.isArray(b.sections)
+            ? b.sections.filter((x: string) =>
+                ["attention", "work", "recent", "learnings"].includes(x),
+              )
+            : s.preferences.sections;
+        });
+        return json(store.read().preferences);
+      }
+      if (path === "/api/export" && request.method === "GET")
+        return new Response(JSON.stringify(store.read(), null, 2), {
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Disposition":
+              'attachment; filename="project-action-workspace.json"',
+            "Cache-Control": "no-store",
+          },
+        });
+      if (path === "/api/import-existing" && request.method === "POST") {
+        if (!process.env.SUPABASE_URL || !process.env.SUPABASE_KEY)
+          throw new InputError(
+            "Existing knowledge needs its Supabase connection configured.",
+          );
+        const response = await fetch(
+          `${process.env.SUPABASE_URL}/rest/v1/entries?select=id,content,source_file,source_type,chunk_index,chunk_strategy,recorded_at&order=source_file,chunk_index&limit=10000`,
+          {
+            headers: {
+              apikey: process.env.SUPABASE_KEY,
+              Authorization: `Bearer ${process.env.SUPABASE_KEY}`,
+            },
+            signal: AbortSignal.timeout(30000),
+          },
+        );
+        if (!response.ok)
+          throw new InputError(
+            `Could not read existing knowledge (HTTP ${response.status}).`,
+          );
+        const rows = (await response.json()) as any[],
+          grouped = new Map<string, any[]>();
+        for (const row of rows) {
+          const key = row.source_file || row.id;
+          grouped.set(key, [...(grouped.get(key) || []), row]);
+        }
+        const files: File[] = [];
+        for (const [key, all] of grouped) {
+          const pause = all.filter((r) => r.chunk_strategy === "pause"),
+            canonical = pause.length ? pause : all;
+          const text = canonical.map((r) => r.content).join("\n\n");
+          files.push(
+            new File(
+              [text],
+              key
+                .split(/[\\/]/)
+                .pop()!
+                .replace(/\.json$/, "") +
+                (all[0].source_type === "notion_note" ? ".md" : ".txt"),
+              { type: "text/plain" },
+            ),
+          );
+        }
+        if (!files.length) return json({ imported: 0 });
+        let imported = 0;
+        for (let i = 0; i < files.length; i += 30) {
+          const r = await app.upload(
+            files.slice(i, i + 30),
+            "historical",
+            undefined,
+            "Existing knowledge",
+          );
+          imported += r.sources.length - r.duplicates;
+        }
+        return json({ imported });
+      }
+      if (path.startsWith("/api/legacy/")) {
+        // Preserve the existing FastAPI retrieval and Insights surface without exposing its credentials.
+        const target =
+          "http://127.0.0.1:8000/" +
+          path.slice("/api/legacy/".length) +
+          url.search;
+        try {
+          const r = await fetch(target, {
+            method: request.method,
+            headers: { "Content-Type": "application/json" },
+            body: ["GET", "HEAD"].includes(request.method)
+              ? undefined
+              : await request.text(),
+            signal: AbortSignal.timeout(15000),
+          });
+          return new Response(r.body, {
+            status: r.status,
+            headers: {
+              "Content-Type":
+                r.headers.get("Content-Type") || "application/json",
+              "Cache-Control": "no-store",
+            },
+          });
+        } catch {
+          return json(
+            {
+              detail:
+                "The existing search and Insights service is offline. Start the FastAPI service to use it; the organizer remains available.",
+            },
+            503,
+          );
+        }
+      }
+      if (path.startsWith("/api/")) return json({ detail: "Not found." }, 404);
+      if (!["GET", "HEAD"].includes(request.method))
+        return json({ detail: "Not found." }, 404);
+      const built = join(root, "dashboard", "dist");
+      const target = resolve(built, path === "/" ? "index.html" : "." + path);
+      if (!target.startsWith(built + "\\") && !target.startsWith(built + "/"))
+        return json({ detail: "Not found." }, 404);
+      let file = Bun.file(target);
+      if (!(await file.exists()) && !path.includes("."))
+        file = Bun.file(join(built, "index.html"));
+      if (!(await file.exists()))
+        return new Response(
+          "Build the dashboard with bun run app:build, then start the application.",
+          { status: 503 },
+        );
+      return new Response(file, { headers: { "Cache-Control": "no-store" } });
+    } catch (error) {
+      return json(
+        {
+          detail:
+            error instanceof InputError
+              ? error.message
+              : error instanceof SyntaxError
+                ? "Could not read the submitted data."
+                : "Could not save this change. Your existing workspace is preserved.",
+        },
+        error instanceof InputError ? error.status : 500,
+      );
+    }
+  }
+  return { store, app, fetch: fetchRequest };
+}
+if (import.meta.main) {
+  const application = createApplication();
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: Number(process.env.PORT || 3011),
+    maxRequestBodySize: 55 * 1024 * 1024,
+    idleTimeout: 120,
+    fetch: application.fetch,
+  });
+  console.log(`Project Action is ready at ${server.url} · ${now()}`);
+}

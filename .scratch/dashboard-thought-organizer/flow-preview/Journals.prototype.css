@@ -1,0 +1,37 @@
+/* PROTOTYPE: Notion-like reading space with a journal-reference rail. */
+.journals-surface { padding-top:0; }
+.journal-breadcrumb { display:flex; align-items:center; gap:10px; color:var(--soft); font-size:12px; margin-bottom:40px; flex-wrap:wrap; }
+.journal-breadcrumb .journal-wikilink { font-size:12px; color:var(--soft); }
+.journal-page-count { margin-left:auto; font-size:11px; }
+.journal-reading-layout { display:grid; grid-template-columns:minmax(0,690px) 270px; justify-content:center; gap:64px; align-items:start; }
+.journal-reading-layout.journal-with-library { grid-template-columns:195px minmax(0,1fr) 265px; gap:34px; }
+.journal-document { min-width:0; }
+.journal-icon { color:#a09b91; font-size:38px; line-height:1; margin-bottom:20px; }
+.journal-document h1 { font-size:40px; font-weight:650; letter-spacing:-1.1px; line-height:1.18; margin-bottom:25px; }
+.journal-properties { margin:0 0 32px; color:var(--soft); font-size:12px; }
+.journal-properties div { display:flex; gap:20px; padding:5px 0; }
+.journal-properties dt { width:75px; flex-shrink:0; }.journal-properties dd { margin:0; color:var(--ink); }
+.journal-original { line-height:2; font-size:15px; overflow-wrap:anywhere; }
+.journal-original p { white-space:pre-wrap; margin-bottom:22px; }
+.journal-source-notice { padding:12px 14px; margin-bottom:25px; background:var(--wash); font-size:12px; color:var(--soft); border-radius:5px; }
+.journal-summary { border-top:1px solid var(--line); padding-top:20px; margin-top:32px; font-size:13px; color:var(--soft); }.journal-summary p { margin-top:12px; }
+.journal-document-footer { border-top:1px solid var(--line); padding-top:20px; margin-top:35px; font-size:11px; color:var(--soft); overflow-wrap:anywhere; }
+.journal-references { position:sticky; top:26px; min-width:0; max-height:calc(100vh - 60px); overflow:auto; padding:4px 0 0 20px; border-left:1px solid var(--line); }
+.journal-references > h2 { margin-top:6px; }.journal-references > .caption { margin-top:7px; }
+.journal-reference { padding:20px 0; border-bottom:1px solid var(--line); }
+.journal-wikilink { display:inline; border:0; padding:0; border-radius:0; background:transparent; color:var(--green); text-align:left; text-decoration:underline; text-underline-offset:3px; }
+.journal-reference > .journal-wikilink { display:block; font-size:14px; font-weight:550; margin-top:9px; }
+.journal-reference > p { font-size:13px; line-height:1.7; margin-top:8px; }
+.journal-reference details { font-size:11px; color:var(--soft); margin:10px 0; }.journal-reference summary { padding:4px 0; }.journal-reference .passage { font-size:12px; }
+.journal-reference .source-link { font-size:11px; }.journal-reference-empty { margin:20px 0; }
+.journal-local-graph { margin-top:20px; color:var(--soft); font-size:12px; }.journal-local-graph svg { width:100%; display:block; }.journal-local-graph line { stroke:#cac7bf; }.journal-local-graph circle { fill:var(--green); }.journal-local-graph text { fill:var(--soft); font-size:10px; }
+.journal-library { padding-top:4px; min-width:0; }.journal-library h2 { margin:6px 0 18px; }.journal-library input { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:5px; background:var(--paper); font-size:12px; color:var(--ink); }.journal-library > .caption { margin-top:12px; font-size:11px; }
+.journal-library nav { margin-top:20px; }.journal-library-item { display:flex; gap:10px; width:100%; text-align:left; border:0; padding:11px 8px; background:transparent; margin:3px 0; }.journal-library-item.selected { background:var(--wash); }.journal-library-item strong { font-weight:500; font-size:13px; display:block; }.journal-library-item small { display:block; color:var(--soft); font-size:10px; margin-top:5px; }.journal-library-note { border-top:1px solid var(--line); padding-top:15px; }
+.journal-library-heading { margin:18px 0 30px; }.journal-library-heading h1 { margin:8px 0; }.journal-library-full { max-width:760px; margin:auto; }.journal-library-full .journal-library-item { padding:18px 10px; border-bottom:1px solid var(--line); }.journal-library-full .journal-library-item strong { font-size:17px; }.journal-library-full .journal-library-item small { font-size:12px; }.journal-library-full > h2,.journal-library-full > .eyebrow { display:none; }
+.journal-preview-state { margin-top:45px; border-top:1px solid var(--line); padding-top:15px; font-size:10px; }
+.journal-mobile-jumps { display:none; }
+.journal-library-filters { display:flex; flex-wrap:wrap; gap:4px; margin-top:12px; }.journal-library-filters button { border:0; background:transparent; font-size:10px; padding:5px 7px; }.journal-library-filters .selected { background:var(--wash); }.journal-item-summary { font-size:12px; color:var(--soft); margin-top:7px; line-height:1.6; }
+@media(min-width:1101px) { .journal-with-library .journal-library { position:sticky; top:26px; max-height:calc(100vh - 60px); overflow:auto; padding-right:5px; } }
+@media(max-width:1100px) { .journal-reading-layout.journal-with-library { grid-template-columns:minmax(0,1fr) 240px; }.journal-with-library .journal-library { grid-column:1/-1; }.journal-with-library .journal-library nav { display:flex; flex-wrap:wrap; gap:5px; }.journal-with-library .journal-library-item { width:auto; flex:1 1 170px; }.journal-with-library .journal-library-note { display:none; }.journal-reading-layout { gap:30px; } }
+@media(max-width:720px) { .journal-reading-layout,.journal-reading-layout.journal-with-library { grid-template-columns:1fr; gap:35px; }.journal-references { position:static; max-height:none; border-left:0; border-top:1px solid var(--line); padding:25px 0 0; }.journal-document h1 { font-size:32px; }.journal-breadcrumb { margin-bottom:28px; }.journal-page-count { width:100%; margin:0; }.journal-original { font-size:14px; }.journal-with-library .journal-library { display:none; } }
+@media(max-width:720px) { .journal-mobile-jumps { display:flex; gap:18px; flex-wrap:wrap; margin:-5px 0 28px; font-size:12px; }.journal-mobile-jumps a { color:var(--green); text-underline-offset:3px; }.journal-document,.journal-references { scroll-margin-top:20px; } }

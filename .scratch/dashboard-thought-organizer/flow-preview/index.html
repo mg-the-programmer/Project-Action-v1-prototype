@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- PROTOTYPE: guided organization and one-screen workspace on the existing preview route.
+     Real journal and retrieved conversation evidence. Proposed interpretations require review.
+     Temporary UI state only. No backend mutations or persistent user decisions. -->
+<html lang="en" data-prototype="true">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Project Action · A thought finds its place</title>
+  <link rel="stylesheet" href="./ThoughtFlow.prototype.css">
+  <link rel="stylesheet" href="./Buddy.prototype.css?v=multiple-examples-2">
+  <link rel="stylesheet" href="./Journals.prototype.css?v=intake-1">
+  <link rel="stylesheet" href="./Intake.prototype.css?v=intake-1">
+  <script src="./ThoughtFlow.data.prototype.js" defer></script>
+  <script src="./Buddy.prototype.js?v=multiple-examples-2" defer></script>
+  <script src="./Journals.prototype.js?v=intake-1" defer></script>
+  <script src="./Intake.prototype.js?v=intake-1" defer></script>
+  <script src="./ThoughtFlow.prototype.js?v=intake-1" defer></script>
+</head>
+<body>
+  <div id="thought-flow-app"></div>
+  <div id="thought-flow-announcement" class="sr-only" role="status" aria-live="polite"></div>
+  <dialog id="source-dialog"><form method="dialog"><button aria-label="Close source" class="close-source">Close ×</button></form><div id="source-content"></div></dialog>
+  <dialog id="buddy-dialog" aria-label="Explain why a reminder is irrelevant"></dialog>
+</body>
+</html>

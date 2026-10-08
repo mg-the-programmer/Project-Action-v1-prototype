@@ -1,4 +1,30 @@
-# Personal KB
+# Project Action
+
+## Connected local application
+
+From the project folder, install dependencies once and start the application:
+
+```powershell
+bun install
+bun install --cwd dashboard
+bun run app:start
+```
+
+Open **http://127.0.0.1:3011/?view=Home**. Keep the start terminal running. The start command builds and serves the dashboard and its local API together. If port 3011 is already occupied, stop the earlier instance before restarting.
+
+The connected flow is:
+
+1. **Import old journals & notes:** upload audio, transcript JSON, text or Notion Markdown exports. Review processing progress and retry failures. Matching audio/transcript pairs become one source; repeat uploads reuse the original.
+2. **Review inbox:** edit English suggestions and decide what to keep. Projects, ideas, learnings, open questions, examples and other knowledge enter the shared workspace only after review.
+3. **New journal:** upload, record or write a current journal. Your buddy proposes connections to older passages. Add follow-up journals in the same reflection, then explicitly finish it before organizing work.
+4. **Projects & ideas:** approve tasks under a project or idea, choose Now / Next / Later, and complete tasks. Home shows the same saved work.
+5. **Journals & notes / Connections:** read the originals, play saved audio, inspect references and confirm or draw relationships. Irrelevant reminders retain your explanation and can be restored.
+
+Analysis uses the existing `.env` chat configuration. Keys stay on the server. Recordings remain saved if automatic transcription fails; a transcript can be added manually. The application also supports manual organization when analysis is unavailable.
+
+Data lives in **`.local/organizer/`**, excluded from Git. Stop the application and copy that entire directory for a complete backup, including the database, original recordings and uploaded documents. **Settings → Export workspace data** exports organization metadata; it does not include audio or original files and is not a complete backup.
+
+See [connected application notes](docs/connected-organizer.md) for configuration, verification and remaining integrations. The older knowledge-base pipeline and Insights setup are documented below.
 
 ## Local setup
 
@@ -117,7 +143,7 @@ ground truth. After configuring `LANGSMITH_API_KEY` and `LANGSMITH_PROJECT`,
 use `python -m eval.export_pairs --push` to upload those pairs to the configured
 project-named dataset (or pass `--dataset` to override that dataset name).
 
-## Local dashboard
+## Existing search and Insights service
 
 Start the FastAPI server on port 8000, then run the Vite dashboard in a second
 terminal:
@@ -129,8 +155,11 @@ npm install
 npm run dev
 ```
 
-The dashboard is served at `http://localhost:3000` and only calls the FastAPI
-surface. To point it at a different local API port while developing, set
+The connected dashboard's **Insights** view calls this existing FastAPI service
+through its local API. The organizer itself works while that service is offline.
+For frontend development, Vite serves the organizer at `http://127.0.0.1:3000`
+and proxies organizer requests to the running service on port 3011.
+To point the legacy Insights calls at a different API port while developing, set
 `VITE_API_URL`, for example `$env:VITE_API_URL='http://127.0.0.1:8014'`.
 
 ### Journal inventory and action review

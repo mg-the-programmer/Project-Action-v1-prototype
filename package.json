@@ -1,5 +1,12 @@
 {
   "devDependencies": {
+    "@types/bun": "^1.4.2",
     "supabase": "^2.117.0"
+  },
+  "scripts": {
+    "app:build": "bun run --cwd dashboard build",
+    "app:start": "bun run app:build && bun run organizer/server.ts",
+    "app:test": "bun test organizer",
+    "app:typecheck": "bun run dashboard/node_modules/typescript/bin/tsc -p organizer/tsconfig.json"
   }
 }

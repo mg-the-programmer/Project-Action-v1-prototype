@@ -1,0 +1,170 @@
+export const kinds = [
+  "project",
+  "idea",
+  "learning",
+  "question",
+  "example",
+  "task",
+  "belief",
+  "goal",
+  "achievement",
+  "happy",
+] as const;
+export type Kind = (typeof kinds)[number];
+export type Lane = "Now" | "Next" | "Later";
+export type Segment = { text: string; start: number; end?: number };
+export type Source = {
+  id: string;
+  title: string;
+  type: "journal" | "note";
+  origin: "historical" | "current" | "notion";
+  text: string;
+  createdAt: string;
+  digest: string;
+  fileName?: string;
+  audioFile?: string;
+  audioType?: string;
+  originalFile?: string;
+  transcriptFile?: string;
+  batchId?: string;
+  threadId?: string;
+  status:
+    | "saved"
+    | "transcribing"
+    | "analyzing"
+    | "ready"
+    | "failed"
+    | "needs-transcript";
+  error?: string;
+  segments: Segment[];
+  analyzedDigest?: string;
+};
+export type Item = {
+  id: string;
+  kind: Kind | "context";
+  title: string;
+  description: string;
+  sourceId?: string;
+  quote: string;
+  status: "suggested" | "confirmed" | "dismissed";
+  lane: Lane;
+  parentId?: string;
+  done: boolean;
+  hidden: boolean;
+  topic: string;
+  createdAt: string;
+  start?: number;
+  history: { title: string; description: string; at: string }[];
+};
+export type Connection = {
+  id: string;
+  from: string;
+  to: string;
+  label: string;
+  reason: string;
+  fromQuote: string;
+  toQuote: string;
+  status: "suggested" | "confirmed" | "irrelevant";
+  comments: { text: string; at: string }[];
+};
+export type Thread = {
+  id: string;
+  title: string;
+  status: "reflecting" | "finished";
+  createdAt: string;
+  error?: string;
+  busy?: boolean;
+};
+export type Batch = {
+  id: string;
+  title: string;
+  createdAt: string;
+  sourceIds: string[];
+};
+export type Workspace = {
+  version: 1;
+  sources: Source[];
+  items: Item[];
+  links: Connection[];
+  threads: Thread[];
+  batches: Batch[];
+  preferences: { sections: string[] };
+  revision: number;
+};
+export const emptyWorkspace = (): Workspace => ({
+  version: 1,
+  sources: [],
+  items: [],
+  links: [],
+  threads: [],
+  batches: [],
+  preferences: { sections: ["attention", "work"] },
+  revision: 0,
+});
+export const now = () => new Date().toISOString();
+export const id = () => crypto.randomUUID();
+
+export function evidenceExists(text: string, quote: string) {
+  // Whitespace normalization permits transcription formatting; words and case remain original.
+  return (
+    !!quote.trim() &&
+    text.replace(/\s+/gu, " ").includes(quote.replace(/\s+/gu, " ").trim())
+  );
+}
+export function passageStart(
+  source: Source,
+  quote: string,
+): number | undefined {
+  if (!evidenceExists(source.text, quote)) return;
+  const text = source.text.replace(/\s+/gu, " ");
+  const start = text.indexOf(quote.replace(/\s+/gu, " ").trim());
+  let cursor = 0;
+  for (const segment of source.segments) {
+    const passage = segment.text.replace(/\s+/gu, " ").trim();
+    if (!passage || !Number.isFinite(segment.start) || segment.start < 0)
+      continue;
+    const offset = text.indexOf(passage, cursor);
+    if (offset < 0) continue;
+    if (offset <= start && offset + passage.length > start)
+      return segment.start;
+    if (offset >= start && offset < start + quote.trim().length)
+      return segment.start;
+    cursor = offset + passage.length;
+  }
+}
+export function words(text: string) {
+  const stop = new Set(
+    "this that with from have just want about would could should been they them then what when where there your does some into also more only very myself really think like know".split(
+      " ",
+    ),
+  );
+  return new Set(
+    (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
+      (w) => w.length > 3 && !stop.has(w),
+    ),
+  );
+}
+export function findRelated(state: Workspace, current: Source[], limit = 8) {
+  const currentIds = new Set(current.map((s) => s.id));
+  const currentWords = words(current.map((s) => s.text).join(" "));
+  return state.sources
+    .filter(
+      (s) =>
+        s.text &&
+        !currentIds.has(s.id) &&
+        (!s.threadId || !current.some((c) => c.threadId === s.threadId)),
+    )
+    .map((source) => ({
+      source,
+      score: [...words(source.title + " " + source.text)].filter((w) =>
+        currentWords.has(w),
+      ).length,
+    }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.source.createdAt.localeCompare(a.source.createdAt),
+    )
+    .slice(0, limit)
+    .map((r) => r.source);
+}

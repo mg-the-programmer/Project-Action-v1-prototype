@@ -8,3 +8,6 @@ dashboard/dist/
 datasets/
 supabase/.temp/
 supabase/.branches/
+.local/
+*.prototype.log
+*.prototype.error.log

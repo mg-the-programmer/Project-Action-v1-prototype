@@ -1,0 +1,651 @@
+import { join, extname } from "node:path";
+import { Store } from "./store";
+import {
+  id,
+  now,
+  evidenceExists,
+  findRelated,
+  kinds,
+  type Source,
+  type Item,
+  type Workspace,
+} from "./model";
+import { validateAnalysis, type Providers } from "./providers";
+
+export class InputError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
+export class Organizer {
+  private jobs = new Set<string>();
+  private pending: (() => Promise<void>)[] = [];
+  private active = 0;
+  constructor(
+    readonly store: Store,
+    readonly providers: Providers,
+  ) {
+    store.update((s) => {
+      for (const source of s.sources)
+        if (["saved", "transcribing", "analyzing"].includes(source.status)) {
+          source.status = "failed";
+          source.error =
+            "Processing was interrupted. Your source is saved; retry to continue.";
+        }
+      for (const thread of s.threads)
+        if (thread.busy) {
+          thread.busy = false;
+          thread.error =
+            "Analysis was interrupted. Finish reflection again to retry.";
+        }
+    });
+  }
+  enqueue(key: string, work: () => Promise<void>) {
+    if (this.jobs.has(key)) return;
+    this.jobs.add(key);
+    this.pending.push(async () => {
+      try {
+        await work();
+      } finally {
+        this.jobs.delete(key);
+      }
+    });
+    this.drain();
+  }
+  private drain() {
+    while (this.active < 2 && this.pending.length) {
+      const job = this.pending.shift()!;
+      this.active++;
+      void job()
+        .catch(() => {})
+        .finally(() => {
+          this.active--;
+          this.drain();
+        });
+    }
+  }
+  async idle() {
+    while (this.jobs.size) await Bun.sleep(5);
+  }
+  source(sourceId: string) {
+    const source = this.store.read().sources.find((s) => s.id === sourceId);
+    if (!source) throw new InputError("Journal or note not found.", 404);
+    return source;
+  }
+  createThread(title = "New reflection") {
+    const thread = {
+      id: id(),
+      title: title.trim() || "New reflection",
+      status: "reflecting" as const,
+      createdAt: now(),
+    };
+    this.store.update((s) => s.threads.push(thread));
+    return thread;
+  }
+  async upload(
+    files: File[],
+    mode: string,
+    threadId?: string,
+    title?: string,
+    text?: string,
+  ) {
+    if (!["historical", "current"].includes(mode))
+      throw new InputError("Choose historical import or current journal.");
+    if (files.length > 30)
+      throw new InputError("Import up to 30 files at a time.");
+    if (
+      mode === "current" &&
+      (!threadId ||
+        !this.store
+          .read()
+          .threads.some(
+            (t) => t.id === threadId && t.status === "reflecting" && !t.busy,
+          ))
+    )
+      throw new InputError("Open a reflection before adding its journals.");
+    if (!files.length && !text?.trim())
+      throw new InputError("Choose files or add journal text.");
+    const batch =
+      mode === "historical"
+        ? {
+            id: id(),
+            title: title?.trim() || "Historical import",
+            createdAt: now(),
+            sourceIds: [] as string[],
+          }
+        : null;
+    const result: { sources: Source[]; duplicates: number; batchId?: string } =
+      { sources: [], duplicates: 0, batchId: batch?.id };
+    const inputs = files.length
+      ? files
+      : [
+          new File([text!], (title?.trim() || "Written journal") + ".txt", {
+            type: "text/plain",
+          }),
+        ];
+    // Validate the whole selection before saving, so one unsupported file cannot strand earlier files.
+    for (const file of inputs) {
+      if (file.size > 50 * 1024 * 1024)
+        throw new InputError(`${file.name}: maximum file size is 50 MB.`);
+      if (!/\.(txt|md|json|m4a|mp3|mp4|wav|webm|ogg|flac)$/i.test(file.name))
+        throw new InputError(
+          "Supported files are audio, text, Markdown and transcript JSON.",
+        );
+    }
+    if (
+      mode === "current" &&
+      text?.trim() &&
+      files.some((f) => !/\.(m4a|mp3|mp4|wav|webm|ogg|flac)$/i.test(f.name))
+    )
+      throw new InputError(
+        "Save written reflection text on its own, or supply it as an audio transcript. Uploaded text files already contain their journal.",
+      );
+    const companions = new Map<string, File>();
+    for (const file of inputs)
+      if (/\.(m4a|mp3|mp4|wav|webm|ogg|flac)$/i.test(file.name)) {
+        const companion = inputs.find(
+          (f) =>
+            f.name.toLowerCase() === file.name.toLowerCase() + ".json" ||
+            f.name.toLowerCase() ===
+              file.name.replace(/\.[^.]+$/, "").toLowerCase() + ".json",
+        );
+        if (companion) companions.set(file.name, companion);
+      }
+    for (const file of inputs) {
+      if ([...companions.values()].includes(file)) continue;
+      const extension = extname(file.name).toLowerCase();
+      const audio = [
+        ".m4a",
+        ".mp3",
+        ".mp4",
+        ".wav",
+        ".webm",
+        ".ogg",
+        ".flac",
+      ].includes(extension);
+      const bytes = await file.arrayBuffer();
+      const digest = Buffer.from(
+        await crypto.subtle.digest("SHA-256", bytes),
+      ).toString("hex");
+      const prior = this.store.read().sources.find((s) => s.digest === digest);
+      if (prior) {
+        result.duplicates++;
+        result.sources.push(prior);
+        if (batch) batch.sourceIds.push(prior.id);
+        continue;
+      }
+      const source: Source = {
+        id: id(),
+        digest,
+        title: (title && inputs.length === 1
+          ? title
+          : file.name.replace(/\.[^.]+$/, "")
+        ).slice(0, 300),
+        type: extension === ".md" ? "note" : "journal",
+        origin: mode as "historical" | "current",
+        text: "",
+        createdAt: now(),
+        segments: [],
+        status: "saved",
+        fileName: file.name,
+        batchId: batch?.id,
+        threadId: mode === "current" ? threadId : undefined,
+      };
+      if (audio) {
+        source.audioFile = source.id + extension;
+        source.audioType = file.type || "application/octet-stream";
+        await Bun.write(
+          join(this.store.directory, "audio", source.audioFile),
+          bytes,
+        );
+        const companion = companions.get(file.name);
+        if (companion) {
+          source.transcriptFile = source.id + ".json";
+          await Bun.write(
+            join(this.store.directory, "originals", source.transcriptFile),
+            companion,
+          );
+          try {
+            const p = JSON.parse(await companion.text());
+            source.text = typeof p.text === "string" ? p.text : "";
+            source.segments = Array.isArray(p.segments)
+              ? p.segments
+                  .filter(
+                    (x: any) =>
+                      typeof x.text === "string" &&
+                      Number.isFinite(x.start) &&
+                      x.start >= 0,
+                  )
+                  .map((x: any) => ({
+                    text: x.text,
+                    start: x.start,
+                    end: x.end,
+                  }))
+              : [];
+          } catch {
+            source.error =
+              "Companion transcript could not be read. Trying audio transcription instead.";
+          }
+        } else if (mode === "current" && text?.trim())
+          source.text = text.trim();
+      } else {
+        source.originalFile = source.id + extension;
+        await Bun.write(
+          join(this.store.directory, "originals", source.originalFile),
+          bytes,
+        );
+        const original = new TextDecoder().decode(bytes);
+        if (extension === ".json") {
+          try {
+            const parsed = JSON.parse(original);
+            source.text =
+              typeof parsed.text === "string"
+                ? parsed.text
+                : typeof parsed.content === "string"
+                  ? parsed.content
+                  : "";
+            source.segments = Array.isArray(parsed.segments)
+              ? parsed.segments
+                  .filter(
+                    (x: any) =>
+                      typeof x.text === "string" &&
+                      Number.isFinite(x.start) &&
+                      x.start >= 0,
+                  )
+                  .map((x: any) => ({
+                    text: x.text,
+                    start: x.start,
+                    end: x.end,
+                  }))
+              : [];
+            if (!source.text) throw new Error("No transcript");
+          } catch {
+            source.text = original;
+            source.status = "failed";
+            source.error =
+              "This JSON has no readable transcript text. Add or correct its transcript to continue.";
+          }
+        } else source.text = original;
+      }
+      this.store.update((s) => s.sources.push(source));
+      result.sources.push(source);
+      if (batch) batch.sourceIds.push(source.id);
+    }
+    if (batch) this.store.update((s) => s.batches.push(batch));
+    for (const source of result.sources)
+      if (source.status === "saved")
+        this.enqueue(source.id, () => this.process(source.id));
+    return result;
+  }
+  async process(sourceId: string) {
+    try {
+      let source = this.source(sourceId);
+      if (!source.text.trim()) {
+        if (!source.audioFile)
+          throw new Error("No readable text. Add a transcript to continue.");
+        this.store.update((s) => {
+          const x = s.sources.find((s) => s.id === sourceId)!;
+          x.status = "transcribing";
+          x.error = undefined;
+        });
+        const result = await this.providers.transcribe(
+          Bun.file(join(this.store.directory, "audio", source.audioFile)),
+          source.fileName || source.audioFile,
+        );
+        if (!result.text.trim())
+          throw new Error(
+            "No speech was transcribed. The recording is safe; add a transcript or retry.",
+          );
+        this.store.update((s) => {
+          const x = s.sources.find((s) => s.id === sourceId)!;
+          x.text = result.text;
+          x.segments = result.segments;
+        });
+        source = this.source(sourceId);
+      }
+      this.store.update((s) => {
+        const x = s.sources.find((s) => s.id === sourceId)!;
+        x.status = "analyzing";
+        x.error = undefined;
+      });
+      const state = this.store.read();
+      const current = source.threadId
+        ? state.sources.filter((s) => s.threadId === source.threadId && s.text)
+        : [source];
+      const context = findRelated(state, current);
+      const mode = source.origin === "current" ? "recall" : "organize";
+      const raw = await this.providers.analyze(
+        current,
+        context,
+        state.items,
+        mode,
+        state.links,
+      );
+      this.store.update((s) => {
+        const valid = validateAnalysis(raw, current, context, s, mode);
+        s.items.push(...valid.items);
+        s.links.push(...valid.links);
+        const x = s.sources.find((s) => s.id === sourceId)!;
+        x.status = "ready";
+        x.analyzedDigest = Bun.hash(x.text).toString();
+        x.error = undefined;
+      });
+    } catch (error) {
+      this.store.update((s) => {
+        const x = s.sources.find((s) => s.id === sourceId);
+        if (x) {
+          x.status = "failed";
+          x.error =
+            error instanceof Error
+              ? error.message
+              : "Processing failed. Retry or organize manually.";
+        }
+      });
+    }
+  }
+  retry(sourceId: string) {
+    const source = this.source(sourceId);
+    if (
+      source.threadId &&
+      this.store.read().threads.find((t) => t.id === source.threadId)?.busy
+    )
+      throw new InputError("Wait for the reflection to finish processing.");
+    this.store.update((s) => {
+      const x = s.sources.find((s) => s.id === sourceId)!;
+      x.status = "saved";
+      x.error = undefined;
+    });
+    this.enqueue(sourceId, () => this.process(sourceId));
+  }
+  editSource(sourceId: string, patch: { title?: string; text?: string }) {
+    const source = this.source(sourceId);
+    if (this.jobs.has(sourceId))
+      throw new InputError(
+        "Wait for processing to finish before editing the transcript.",
+      );
+    if (
+      patch.text !== undefined &&
+      patch.text !== source.text &&
+      (this.store
+        .read()
+        .items.some(
+          (i) => i.sourceId === sourceId && i.status === "confirmed",
+        ) ||
+        this.store
+          .read()
+          .links.some(
+            (l) =>
+              (l.from === sourceId || l.to === sourceId) &&
+              l.status === "confirmed",
+          ))
+    )
+      throw new InputError(
+        "This transcript supports confirmed knowledge. Preserve it; add a follow-up journal to revise the thought.",
+      );
+    this.store.update((s) => {
+      const x = s.sources.find((s) => s.id === sourceId)!;
+      if (patch.title?.trim()) x.title = patch.title.trim().slice(0, 300);
+      if (patch.text !== undefined && patch.text !== x.text) {
+        x.text = patch.text;
+        x.segments = [];
+        x.status = "ready";
+        x.error = undefined;
+      }
+    });
+  }
+  finish(threadId: string, manual = false) {
+    const state = this.store.read(),
+      thread = state.threads.find((t) => t.id === threadId),
+      sources = state.sources.filter((s) => s.threadId === threadId);
+    if (!thread || thread.busy)
+      throw new InputError("Reflection is unavailable or still processing.");
+    if (
+      !sources.length ||
+      sources.some(
+        (s) =>
+          !s.text.trim() ||
+          ["saved", "transcribing", "analyzing"].includes(s.status),
+      )
+    )
+      throw new InputError(
+        "Each journal needs a transcript and must finish processing before reflection can be finished.",
+      );
+    this.store.update((s) => {
+      const t = s.threads.find((t) => t.id === threadId)!;
+      t.status = "finished";
+      t.busy = !manual;
+      t.error = undefined;
+    });
+    if (manual) return;
+    this.enqueue("thread-" + threadId, async () => {
+      try {
+        const state = this.store.read(),
+          current = state.sources.filter((s) => s.threadId === threadId),
+          context = findRelated(state, current);
+        const raw = await this.providers.analyze(
+          current,
+          context,
+          state.items,
+          "organize",
+          state.links,
+        );
+        this.store.update((s) => {
+          const valid = validateAnalysis(raw, current, context, s, "organize");
+          s.items.push(...valid.items);
+          s.links.push(...valid.links);
+          const t = s.threads.find((t) => t.id === threadId)!;
+          t.busy = false;
+          t.error = undefined;
+        });
+      } catch (error) {
+        this.store.update((s) => {
+          const t = s.threads.find((t) => t.id === threadId)!;
+          t.busy = false;
+          t.error =
+            error instanceof Error
+              ? error.message
+              : "Could not organize this reflection. Retry or organize manually.";
+        });
+      }
+    });
+  }
+  addItem(patch: Partial<Item>) {
+    if (!patch.title?.trim() || !kinds.includes(patch.kind as any))
+      throw new InputError("Choose a category and a concrete English title.");
+    const source = patch.sourceId ? this.source(patch.sourceId) : undefined;
+    if (source && !evidenceExists(source.text, patch.quote || ""))
+      throw new InputError("Choose an original passage from this source.");
+    if (
+      source?.threadId &&
+      this.store.read().threads.find((t) => t.id === source.threadId)
+        ?.status !== "finished"
+    )
+      throw new InputError("Finish reflection before organizing its journal.");
+    return this.store.update((s) => {
+      const item: Item = {
+        id: id(),
+        kind: patch.kind!,
+        title: patch.title!.trim(),
+        description: patch.description?.trim() || "",
+        sourceId: source?.id,
+        quote: patch.quote || "",
+        status: "confirmed",
+        lane: patch.lane || "Later",
+        parentId: patch.parentId || undefined,
+        done: false,
+        hidden: false,
+        topic: patch.topic || "",
+        createdAt: now(),
+        history: [],
+      };
+      this.validParent(item, s);
+      s.items.push(item);
+      return item;
+    });
+  }
+  validParent(item: Item, state: Workspace) {
+    if (
+      item.kind === "task" &&
+      !state.items.some(
+        (p) =>
+          p.id === item.parentId &&
+          p.status === "confirmed" &&
+          ["project", "idea"].includes(p.kind),
+      )
+    )
+      throw new InputError("Choose a confirmed project or idea for this task.");
+    if (
+      item.parentId &&
+      (item.parentId === item.id ||
+        !state.items.some(
+          (p) =>
+            p.id === item.parentId &&
+            p.status === "confirmed" &&
+            ["project", "idea"].includes(p.kind),
+        ))
+    )
+      throw new InputError("Choose an existing project or idea as its parent.");
+    let parentId = item.parentId;
+    const seen = new Set([item.id]);
+    while (parentId) {
+      if (seen.has(parentId))
+        throw new InputError(
+          "This parent would create a circular project hierarchy.",
+        );
+      seen.add(parentId);
+      parentId = state.items.find((i) => i.id === parentId)?.parentId;
+    }
+  }
+  editItem(itemId: string, patch: Partial<Item>) {
+    return this.store.update((s) => {
+      const item = s.items.find((i) => i.id === itemId);
+      if (!item) throw new InputError("Item not found.", 404);
+      const updated = { ...item };
+      for (const key of [
+        "title",
+        "description",
+        "kind",
+        "status",
+        "lane",
+        "parentId",
+        "done",
+        "hidden",
+        "topic",
+      ] as const)
+        if (patch[key] !== undefined) (updated as any)[key] = patch[key];
+      if (
+        !updated.title.trim() ||
+        ![...kinds, "context"].includes(updated.kind) ||
+        !["Now", "Next", "Later"].includes(updated.lane) ||
+        !["confirmed", "suggested", "dismissed"].includes(updated.status)
+      )
+        throw new InputError("Invalid item details.");
+      if (
+        !["project", "idea"].includes(updated.kind) &&
+        s.items.some((i) => i.parentId === item.id && i.status === "confirmed")
+      )
+        throw new InputError(
+          "Move this project’s child items before changing its category.",
+        );
+      if (updated.status === "confirmed") {
+        if (updated.kind === "context")
+          throw new InputError(
+            "Choose a category and add context before keeping this item.",
+          );
+        this.validParent(updated, s);
+        const source = s.sources.find((x) => x.id === updated.sourceId);
+        if (
+          source?.threadId &&
+          s.threads.find((t) => t.id === source.threadId)?.status !== "finished"
+        )
+          throw new InputError("Finish reflection before approving work.");
+      }
+      if (
+        updated.status === "confirmed" &&
+        updated.sourceId &&
+        !evidenceExists(
+          s.sources.find((x) => x.id === updated.sourceId)?.text || "",
+          updated.quote,
+        )
+      )
+        throw new InputError(
+          "The source transcript changed. Save a new thought from its corrected passage.",
+        );
+      if (
+        item.status === "confirmed" &&
+        (updated.title !== item.title ||
+          updated.description !== item.description)
+      )
+        updated.history = [
+          ...item.history,
+          { title: item.title, description: item.description, at: now() },
+        ];
+      Object.assign(item, updated);
+      return item;
+    });
+  }
+  addLink(from: string, to: string, label: string) {
+    return this.store.update((s) => {
+      const exists = (x: string) =>
+        s.sources.some((a) => a.id === x) ||
+        s.items.some((i) => i.id === x && i.status === "confirmed");
+      if (from === to || !exists(from) || !exists(to) || !label.trim())
+        throw new InputError(
+          "Choose two different saved thoughts and describe the connection.",
+        );
+      const prior = s.links.find(
+        (l) =>
+          (l.from === from && l.to === to) || (l.from === to && l.to === from),
+      );
+      if (prior) return prior;
+      const link = {
+        id: id(),
+        from,
+        to,
+        label,
+        reason: "Connected by you.",
+        fromQuote: "",
+        toQuote: "",
+        status: "confirmed" as const,
+        comments: [],
+      };
+      s.links.push(link);
+      return link;
+    });
+  }
+  reviewLink(linkId: string, status: string, comment?: string) {
+    if (!["confirmed", "suggested", "irrelevant"].includes(status))
+      throw new InputError("Invalid connection decision.");
+    if (status === "irrelevant" && !comment?.trim())
+      throw new InputError(
+        "Add a comment so your buddy knows why this reminder does not fit.",
+      );
+    return this.store.update((s) => {
+      const link = s.links.find((l) => l.id === linkId);
+      if (!link) throw new InputError("Connection not found.", 404);
+      if (
+        status === "confirmed" &&
+        ((link.fromQuote &&
+          !evidenceExists(
+            s.sources.find((x) => x.id === link.from)?.text || "",
+            link.fromQuote,
+          )) ||
+          (link.toQuote &&
+            !evidenceExists(
+              s.sources.find((x) => x.id === link.to)?.text || "",
+              link.toQuote,
+            )))
+      )
+        throw new InputError(
+          "A source passage changed. Review a new connection from the corrected source.",
+        );
+      link.status = status as any;
+      if (comment?.trim())
+        link.comments.push({ text: comment.trim(), at: now() });
+      return link;
+    });
+  }
+}

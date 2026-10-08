@@ -21,7 +21,7 @@ export type Journal = { source_file: string; journal_name: string; recorded_star
 export type JournalChunk = Pick<Entry, "id" | "content" | "chunk_index" | "audio_offset" | "recorded_at">;
 export type JournalAction = { id: string; source_file: string; source_entry_id: string; wording: string; evidence: string; status: "suggested" | "approved" | "dismissed"; extracted_at: string; reviewed_at?: string | null };
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const API_URL = import.meta.env.VITE_API_URL ?? (window.location.port === '3011' ? '/api/legacy' : "http://localhost:8000");
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, { headers: { "Content-Type": "application/json" }, ...init });
