@@ -30,3 +30,5 @@ Blocked by: 28, 34
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
 
+- 2026-10-09 API implementation: reanalysis uses original passage identity, improves pending wording, preserves reviewed wording/decisions and promoted categories, and rejects results when analyzed evidence changes asynchronously. Source-backed knowledge endpoints resolve their original evidence; confirmed transcript corrections require a follow-up. Records pin source versions for historical reimport support. Five API journeys in `organizer/review-api.test.ts` pass; all 14 organizer tests pass with 74 assertions, and organizer TypeScript checks pass. Historical-version reader acceptance awaits the import slice; real browser, audio and date presentation checks remain pending. Status stays claimed until those checks complete.
+

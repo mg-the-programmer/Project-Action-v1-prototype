@@ -1,0 +1,37 @@
+import { evidenceExists, type Source, type Workspace } from "./model";
+
+// Quote boundaries may vary between analyses. The original sentences touched by
+// a quote identify its evidence; additional sentences are additional evidence.
+export function passageIdentity(source: Source, quote: string) {
+  const text = source.text.replace(/\s+/gu, " ").trim();
+  const normalized = quote.replace(/\s+/gu, " ").trim();
+  const start = text.indexOf(normalized);
+  if (start < 0 || !normalized) return undefined;
+  const end = start + normalized.length;
+  let cursor = 0;
+  const passages: string[] = [];
+  for (const match of text.matchAll(/[^.!?。！？]+[.!?。！？]*\s*/gu)) {
+    const passage = match[0];
+    if (cursor < end && cursor + passage.length > start)
+      passages.push(passage.trim());
+    cursor += passage.length;
+  }
+  return passages.join(" ");
+}
+
+export function endpointSource(state: Workspace, endpoint: string) {
+  return state.sources.find(source => source.id === endpoint) ||
+    state.sources.find(source => source.id === state.items.find(item => item.id === endpoint)?.sourceId);
+}
+
+export function evidenceSource(source: Source, version?: number): Source {
+  if (version === undefined || version === (source.sourceVersion || 1)) return source;
+  const snapshot = source.versions?.find(snapshot => snapshot.version === version);
+  return snapshot ? { ...source, text: snapshot.text, segments: snapshot.segments } : { ...source, text: "", segments: [] };
+}
+
+export function endpointEvidence(state: Workspace, endpoint: string, quote: string, version?: number) {
+  const source = endpointSource(state, endpoint);
+  const item = state.items.find(item => item.id === endpoint);
+  return !!source && evidenceExists(evidenceSource(source, version ?? item?.sourceVersion).text, quote);
+}
