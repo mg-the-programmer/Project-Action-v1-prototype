@@ -825,6 +825,9 @@
 .oa-graph-canvas .selected circle { stroke: var(--ink); stroke-width: 3; }
 .oa-graph-canvas text { fill: var(--ink); font: 11px "Segoe UI", sans-serif; }
 .oa-graph-canvas g[role="button"] { cursor: move; }
+.oa-notion-selection { display: flex; align-items: center; gap: 10px; }
+.oa-notion-selection label:nth-child(2) { flex: 1; }
+@media (max-width: 760px) { .oa-notion-selection { flex-wrap: wrap; align-items: end; } .oa-notion-selection label:nth-child(2) { flex-basis: 100%; } }
 .oa-settings > div {
   padding: 25px 0;
   border-bottom: 1px solid var(--line);

@@ -15,6 +15,7 @@ import { MemoryRecreations } from "./MemoryRecreations";
 import { SourceEvidence } from "./SourceEvidence";
 import { AskMemory } from "./AskMemory";
 import { WorkspaceGraph } from "./WorkspaceGraph";
+import { NotionSettings } from "./NotionSettings";
 import "./Organizer.css";
 
 const labels: Record<string, string> = {
@@ -111,6 +112,7 @@ export default function Organizer() {
     setRecorded(null);
   }
   useEffect(() => {
+    void call("notion/open", "POST", {}).catch((failure) => setError(failure.message));
     if (!customization) return;
     const previous = document.activeElement as HTMLElement | null;
     customizationDialog.current?.querySelector<HTMLInputElement>("input")?.focus();
@@ -1777,18 +1779,7 @@ export default function Organizer() {
           <div>
             <h2>Memory recreations</h2><span className="oa-badge">{state!.configuration.images ? "Image provider available" : "Needs configuration"}</span><p>Happy mornings can create optional AI illustrations from a scene you review. Your original memories remain independently available.</p><button onClick={() => go("Morning")}>Open Happy mornings</button>
           </div>
-          <div>
-            <h2>Notion notes</h2>
-            <span className="oa-badge">
-              Markdown import available · live sync not connected
-            </span>
-            <p>
-              Import exported Markdown from selected pages through Old batch.
-              The dashboard’s runtime Notion connection has not been set up;
-              your connected Codex account does not automatically provide it.
-            </p>
-            <button onClick={() => go("Batch")}>Import notes</button>
-          </div>
+          <NotionSettings state={state!} refreshed={refresh} />
           <WorkspaceBackup state={state!} refreshed={refresh} />
         </div>
       </>
