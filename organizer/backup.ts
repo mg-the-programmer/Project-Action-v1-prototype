@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { mkdirSync, readdirSync } from "node:fs";
 import { InputError, type Organizer } from "./service";
-import { now, type Workspace } from "./model";
+import { now, kinds, homeSections, type Workspace } from "./model";
 import type { Store } from "./store";
 
 type BackupFile = { path: string; data: string; digest: string };
@@ -46,6 +46,29 @@ export async function restoreBackup(store: Store, app: Organizer, backup: unknow
   if(b?.format!=="project-action-complete-backup" || b.version!==1 || b.workspace?.version!==1 || !Array.isArray(b.files))throw new InputError("Choose a complete Project Action backup; metadata export cannot restore recordings.");
   const state=b.workspace;
   if(![state.sources,state.items,state.links,state.threads,state.batches].every(Array.isArray) || !Array.isArray(state.preferences?.sections))throw new InputError("The backup workspace is invalid.");
+  const invalid=()=>{throw new InputError("The backup contains invalid workspace records.");};
+  if(state.preferences.sections.some(section=>!homeSections.includes(section)) || new Set(state.preferences.sections).size!==state.preferences.sections.length)invalid();
+  const prefs=state.preferences;
+  if(typeof prefs.title!=="string" || !["light","dark","system"].includes(prefs.theme) || !["wide","comfortable"].includes(prefs.width) || !["comfortable","compact"].includes(prefs.density) || !["shown","hidden"].includes(prefs.sidebar))invalid();
+  const sourceIds=new Set(state.sources.map(s=>s?.id)),itemIds=new Set(state.items.map(i=>i?.id)),threadIds=new Set(state.threads.map(t=>t?.id));
+  const endpoints=new Set([...sourceIds,...itemIds,...(state.topics || []).map(t=>t?.id)]);
+  for(const source of state.sources){
+    if(!source || typeof source.text!=="string" || typeof source.title!=="string" || typeof source.digest!=="string" || !["journal","note"].includes(source.type) || !["historical","current","notion"].includes(source.origin) || !["saved","transcribing","analyzing","ready","failed","needs-transcript"].includes(source.status) || !Array.isArray(source.segments) || source.segments.some(segment=>typeof segment.text!=="string" || !Number.isFinite(segment.start) || segment.start<0) || source.threadId && !threadIds.has(source.threadId))invalid();
+  }
+  for(const item of state.items){
+    if(!item || ![...kinds,"context"].includes(item.kind) || typeof item.title!=="string" || !item.title.trim() || typeof item.description!=="string" || typeof item.quote!=="string" || !["confirmed","suggested","dismissed"].includes(item.status) || !["Now","Next","Later"].includes(item.lane) || !Array.isArray(item.history) || typeof item.done!=="boolean" || typeof item.hidden!=="boolean" || item.sourceId && !sourceIds.has(item.sourceId))invalid();
+    if(item.parentId || item.kind==="task" && item.status==="confirmed"){
+      const parent=state.items.find(p=>p.id===item.parentId);
+      if(!parent || !["project","idea"].includes(parent.kind) || parent.status!=="confirmed")invalid();
+      const visited=new Set([item.id]);let ancestor=parent;
+      while(ancestor){if(visited.has(ancestor.id))invalid();visited.add(ancestor.id);const ancestorId=ancestor.parentId;ancestor=state.items.find(p=>p.id===ancestorId)!;}
+    }
+    if(item.topicIds?.some(id=>!state.topics?.some(t=>t.id===id)) || item.goalIds?.some(id=>!state.items.some(i=>i.id===id && i.kind==="goal")) || item.directionIds?.some(id=>!state.items.some(i=>i.id===id && i.kind==="goal")))invalid();
+  }
+  for(const link of state.links)if(!link || !endpoints.has(link.from) || !endpoints.has(link.to) || link.from===link.to || typeof link.label!=="string" || typeof link.reason!=="string" || !["suggested","confirmed","irrelevant"].includes(link.status) || !Array.isArray(link.comments))invalid();
+  for(const thread of state.threads)if(!thread || !["reflecting","finished"].includes(thread.status) || typeof thread.title!=="string")invalid();
+  for(const batch of state.batches)if(!batch || !Array.isArray(batch.sourceIds) || batch.sourceIds.some(id=>!sourceIds.has(id)))invalid();
+  for(const recreation of state.recreations || [])if(!state.items.some(i=>i.id===recreation.momentId && i.kind==="happy") || !["generating","ready","failed"].includes(recreation.status))invalid();
   const ids=new Set<string>();
   for(const entry of [...state.sources,...state.items,...state.links,...state.threads,...state.batches]){
     if(typeof entry.id!=="string" || !/^[\w-]+$/.test(entry.id) || ids.has(entry.id))throw new InputError("The backup contains invalid or repeated identities.");
