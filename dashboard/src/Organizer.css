@@ -804,6 +804,8 @@
 .oa-topic-picker .oa-check { margin: 8px 0; }
 .oa-clip { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 18px; }
 .oa-answer { border-top: 1px solid var(--line); padding-top: 24px; }
+.oa-baseline { margin: 0 0 25px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.oa-baseline .oa-actions { margin-top: 12px; }
 .oa-settings > div {
   padding: 25px 0;
   border-bottom: 1px solid var(--line);

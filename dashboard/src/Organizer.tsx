@@ -521,6 +521,11 @@ export default function Organizer() {
     </div>;
   }
   function batch() {
+    const historical = state!.sources.filter((source) => source.origin !== "current");
+    const indexed = historical.filter((source) => source.status === "ready").length;
+    const failed = historical.filter((source) => ["failed", "needs-transcript"].includes(source.status)).length;
+    const processing = historical.filter((source) => ["saved", "transcribing", "analyzing"].includes(source.status)).length;
+    const historicalReview = proposals.filter((item) => historical.some((source) => source.id === item.sourceId)).length;
     const b =
       state!.batches.find((b) => b.id === selected) || state!.batches.at(-1);
     const sources = b
@@ -540,6 +545,7 @@ export default function Organizer() {
           <li>2 · Review structure</li>
           <li>3 · Connected knowledge</li>
         </ol>
+        <section className="oa-baseline"><div className="oa-section-heading"><h2>Historical context coverage</h2><span className="oa-badge">{state!.baseline?.ready ? "Marked ready by you" : "Building your context"}</span></div><p>{historical.length} saved sources · {indexed} indexed · {failed} need attention · {processing} processing · {historicalReview} suggestions awaiting review</p><p className="oa-muted">{historical.length ? "Readiness is your choice; failed or unreviewed material means coverage is still partial." : "Your baseline is empty. You can start a new journal now and add older context later."}</p><div className="oa-actions"><button disabled={busy} onClick={() => void act(() => call("baseline", "PATCH", { ready: !state!.baseline?.ready }), state!.baseline?.ready ? "Baseline reopened for more context." : "Baseline readiness saved. Coverage remains visible.")}>{state!.baseline?.ready ? "Keep building this baseline" : "Mark available context ready"}</button><button className="oa-text" onClick={() => go("NewJournal")}>Start a new journal →</button></div></section>
         <div className="oa-two-col">
           <form
             ref={captureForm}
