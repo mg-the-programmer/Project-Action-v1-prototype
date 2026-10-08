@@ -44,6 +44,12 @@ export type Source = {
   versions?: { text: string; digest: string; segments: Segment[]; at: string; originalFile?: string; version: number }[];
 };
 export type Item = {
+  event?: string;
+  meaning?: string;
+  lesson?: string;
+  eventDate?: string;
+  reuseEligible?: boolean;
+  topicIds?: string[];
   id: string;
   kind: Kind | "context";
   proposalKind?: Kind | "context";
@@ -113,6 +119,7 @@ export const defaultPreferences = (): Preferences => ({
   sidebar: "shown",
 });
 export type Workspace = {
+  topics?: Topic[];
   version: 1;
   sources: Source[];
   items: Item[];
@@ -123,6 +130,7 @@ export type Workspace = {
   revision: number;
   recreations?: Recreation[];
 };
+export type Topic = {id:string;title:string;description:string;createdAt:string};
 export const emptyWorkspace = (): Workspace => ({
   version: 1,
   sources: [],
