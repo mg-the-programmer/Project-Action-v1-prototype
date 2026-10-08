@@ -24,6 +24,7 @@ export class Organizer {
   private jobs = new Set<string>();
   private pending: (() => Promise<void>)[] = [];
   private active = 0;
+  private uploads: Promise<unknown> = Promise.resolve();
   constructor(
     readonly store: Store,
     readonly providers: Providers,
@@ -92,6 +93,11 @@ export class Organizer {
     title?: string,
     text?: string,
   ) {
+    const work = this.uploads.then(() => this.saveUpload(files, mode, threadId, title, text));
+    this.uploads = work.catch(() => {});
+    return work;
+  }
+  private async saveUpload(files: File[], mode: string, threadId?: string, title?: string, text?: string) {
     if (!["historical", "current"].includes(mode))
       throw new InputError("Choose historical import or current journal.");
     if (files.length > 30)
@@ -127,6 +133,8 @@ export class Organizer {
           }),
         ];
     // Validate the whole selection before saving, so one unsupported file cannot strand earlier files.
+    if (inputs.reduce((size, file) => size + file.size, 0) + (files.length ? new TextEncoder().encode(text || "").byteLength : 0) > 50 * 1024 * 1024)
+      throw new InputError("Import up to 50 MB in total at a time.");
     for (const file of inputs) {
       if (file.size > 50 * 1024 * 1024)
         throw new InputError(`${file.name}: maximum file size is 50 MB.`);
@@ -135,23 +143,23 @@ export class Organizer {
           "Supported files are audio, text, Markdown and transcript JSON.",
         );
     }
-    if (
-      mode === "current" &&
-      text?.trim() &&
-      files.some((f) => !/\.(m4a|mp3|mp4|wav|webm|ogg|flac)$/i.test(f.name))
-    )
+    if (text?.trim() && files.length &&
+      (files.length !== 1 || !/\.(m4a|mp3|mp4|wav|webm|ogg|flac)$/i.test(files[0].name)))
       throw new InputError(
         "Save written reflection text on its own, or supply it as an audio transcript. Uploaded text files already contain their journal.",
       );
     const companions = new Map<string, File>();
     for (const file of inputs)
       if (/\.(m4a|mp3|mp4|wav|webm|ogg|flac)$/i.test(file.name)) {
-        const companion = inputs.find(
+        const matches = inputs.filter(
           (f) =>
-            f.name.toLowerCase() === file.name.toLowerCase() + ".json" ||
-            f.name.toLowerCase() ===
-              file.name.replace(/\.[^.]+$/, "").toLowerCase() + ".json",
+            /\.(json|txt)$/i.test(f.name) &&
+            (f.name.toLowerCase().replace(/\.(json|txt)$/i, "") === file.name.toLowerCase() ||
+            f.name.toLowerCase().replace(/\.(json|txt)$/i, "") === file.name.replace(/\.[^.]+$/, "").toLowerCase()),
         );
+        if (matches.length > 1 || (matches[0] && [...companions.values()].includes(matches[0])) || companions.has(file.name))
+          throw new InputError("Transcript pairing is ambiguous. Give each audio recording one uniquely named transcript.");
+        const companion = matches[0];
         if (companion) companions.set(file.name, companion);
       }
     for (const file of inputs) {
@@ -203,21 +211,23 @@ export class Organizer {
         );
         const companion = companions.get(file.name);
         if (companion) {
-          source.transcriptFile = source.id + ".json";
+          source.transcriptFile = source.id + extname(companion.name).toLowerCase();
           await Bun.write(
             join(this.store.directory, "originals", source.transcriptFile),
             companion,
           );
           try {
-            const p = JSON.parse(await companion.text());
-            source.text = typeof p.text === "string" ? p.text : "";
+            const original = await companion.text();
+            const p = /\.json$/i.test(companion.name) ? JSON.parse(original) : { text: original };
+            source.text = typeof p.text === "string" ? p.text : typeof p.content === "string" ? p.content : "";
             source.segments = Array.isArray(p.segments)
               ? p.segments
                   .filter(
                     (x: any) =>
                       typeof x.text === "string" &&
                       Number.isFinite(x.start) &&
-                      x.start >= 0,
+                      x.start >= 0 &&
+                      (x.end === undefined || (Number.isFinite(x.end) && x.end >= x.start)),
                   )
                   .map((x: any) => ({
                     text: x.text,
@@ -229,8 +239,11 @@ export class Organizer {
             source.error =
               "Companion transcript could not be read. Trying audio transcription instead.";
           }
-        } else if (mode === "current" && text?.trim())
+        } else if (text?.trim()) {
           source.text = text.trim();
+          source.transcriptFile = source.id + ".txt";
+          await Bun.write(join(this.store.directory, "originals", source.transcriptFile), text);
+        }
       } else {
         source.originalFile = source.id + extension;
         await Bun.write(
@@ -253,7 +266,8 @@ export class Organizer {
                     (x: any) =>
                       typeof x.text === "string" &&
                       Number.isFinite(x.start) &&
-                      x.start >= 0,
+                      x.start >= 0 &&
+                      (x.end === undefined || (Number.isFinite(x.end) && x.end >= x.start)),
                   )
                   .map((x: any) => ({
                     text: x.text,
@@ -337,11 +351,11 @@ export class Organizer {
       this.store.update((s) => {
         const x = s.sources.find((s) => s.id === sourceId);
         if (x) {
+          const failedStage = x.status;
           x.status = "failed";
-          x.error =
-            error instanceof Error
-              ? error.message
-              : "Processing failed. Retry or organize manually.";
+          x.error = failedStage === "transcribing"
+            ? "Transcription could not complete. Your recording is saved; check transcription configuration, retry, or add a transcript."
+            : "Analysis could not complete. Your source is saved; check analysis configuration, retry, or organize manually.";
         }
       });
     }

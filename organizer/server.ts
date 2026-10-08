@@ -1,4 +1,4 @@
-import { resolve, join } from "node:path";
+import { resolve, join, basename } from "node:path";
 import { Store } from "./store";
 import { Organizer, InputError } from "./service";
 import { ConfiguredProviders } from "./providers";
@@ -57,9 +57,18 @@ export function createApplication(
           201,
         );
       }
-      let match = path.match(/^\/api\/sources\/([\w-]+)(?:\/(retry|audio))?$/);
+      let match = path.match(/^\/api\/sources\/([\w-]+)(?:\/(retry|audio|original|transcript))?$/);
       if (match) {
         const source = app.source(match[1]);
+        if (!match[2] && request.method === "GET") return json(source);
+        if (["original", "transcript"].includes(match[2]) && request.method === "GET") {
+          const name = match[2] === "transcript" ? source.transcriptFile : source.originalFile;
+          if (!name) return json({ detail: "No original file was supplied for this source." }, 404);
+          if (basename(name) !== name) return json({ detail: "Invalid original file reference." }, 404);
+          const file = Bun.file(join(directory, "originals", name));
+          if (!(await file.exists())) return json({ detail: "The original file is unavailable on this computer." }, 404);
+          return new Response(file, { headers: { "Cache-Control": "private, no-store", "Content-Type": name.endsWith(".json") ? "application/json" : "text/plain; charset=utf-8" } });
+        }
         if (match[2] === "retry" && request.method === "POST") {
           app.retry(source.id);
           return json({ queued: true });
@@ -70,15 +79,25 @@ export function createApplication(
               { detail: "No audio was supplied for this journal." },
               404,
             );
-          return new Response(
-            Bun.file(join(directory, "audio", source.audioFile)),
-            {
-              headers: {
-                "Cache-Control": "private, no-store",
-                "Content-Type": source.audioType || "application/octet-stream",
-              },
-            },
-          );
+          if (basename(source.audioFile) !== source.audioFile) return json({ detail: "Invalid audio file reference." }, 404);
+          const file = Bun.file(join(directory, "audio", source.audioFile));
+          if (!(await file.exists())) return json({ detail: "The recording is unavailable on this computer." }, 404);
+          const headers: Record<string, string> = { "Cache-Control": "private, no-store", "Content-Type": source.audioType || "application/octet-stream", "Accept-Ranges": "bytes", "Content-Length": String(file.size) };
+          const range = request.headers.get("Range");
+          if (range) {
+            const parts = /^bytes=(\d*)-(\d*)$/.exec(range);
+            let start = 0, end = file.size - 1;
+            if (parts) {
+              if (parts[1]) { start = Number(parts[1]); if (parts[2]) end = Math.min(Number(parts[2]), end); }
+              else if (parts[2]) start = Math.max(0, file.size - Number(parts[2]));
+            }
+            if (!parts || (!parts[1] && !parts[2]) || start > end || start >= file.size || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || (!parts[1] && Number(parts[2]) === 0))
+              return new Response(null, { status: 416, headers: { ...headers, "Content-Length": "0", "Content-Range": `bytes */${file.size}` } });
+            headers["Content-Range"] = `bytes ${start}-${end}/${file.size}`;
+            headers["Content-Length"] = String(end - start + 1);
+            return new Response(file.slice(start, end + 1), { status: 206, headers });
+          }
+          return new Response(file, { headers });
         }
         if (!match[2] && request.method === "PATCH") {
           app.editSource(source.id, await request.json());

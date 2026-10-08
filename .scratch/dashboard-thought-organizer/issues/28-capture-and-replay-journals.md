@@ -1,6 +1,6 @@
 # 28: Capture and replay journals
 
-Status: claimed
+Status: implemented/pending-verification
 Grouped plan: 03
 Spec: ../spec.md
 
@@ -14,9 +14,9 @@ Blocked by: None
 
 #### Upload, write and replay a durable journal
 
-- [ ] Audio/text originals are retained before authenticated transcription/analysis; supported transcripts are readable beside full playback.
-- [ ] Progress, interrupted-job recovery, retry and manual transcript fallback preserve source identity and do not expose provider errors or keys.
-- [ ] Typed text accompanying audio is explicitly its transcript; ambiguous inputs are rejected without discarding user text.
+- [x] Audio/text originals are retained before authenticated transcription/analysis; supported transcripts are readable beside full playback.
+- [x] Progress, interrupted-job recovery, retry and manual transcript fallback preserve source identity and do not expose provider errors or keys.
+- [x] Typed text accompanying audio is explicitly its transcript; ambiguous inputs are rejected without discarding user text.
 - [ ] Duplicate capture opens the existing source/thread; API persistence checks and real audio playback/transcription checks are recorded separately.
 
 #### Record and preview a journal in the browser
@@ -29,4 +29,7 @@ Blocked by: None
 ## Comments
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
+
+- API implementation evidence: six isolated capture journeys in `organizer/capture.test.ts` verify whole-batch byte/ambiguity validation, TXT/JSON pairing, durable supplied transcripts, timestamp rejection, Range playback responses, restart/retry, safe errors and concurrent duplicate identity. Full organizer suite: 15 tests passed; organizer type check passed.
+- Recording lifecycle and duplicate navigation are coordinated with the workspace UI implementation. Actual microphone capture, rendered playback/seeking and live authenticated transcription remain pending; substituted providers and audio bytes do not prove those checks.
 
