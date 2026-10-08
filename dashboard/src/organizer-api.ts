@@ -13,6 +13,7 @@ export type AppState = Workspace & {
     ai: boolean;
     transcription: boolean;
     notion: boolean;
+    images: boolean;
     storage: string;
   };
 };

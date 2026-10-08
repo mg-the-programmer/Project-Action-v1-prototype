@@ -11,6 +11,7 @@ import {
 import { defaultPreferences, homeSections, kinds, passageStart, type HomeSection, type Preferences } from "../../organizer/model";
 import { LegacyDashboard } from "./App";
 import { WorkspaceBackup } from "./WorkspaceBackup";
+import { MemoryRecreations } from "./MemoryRecreations";
 import "./Organizer.css";
 
 const labels: Record<string, string> = {
@@ -1862,21 +1863,25 @@ export default function Organizer() {
         )}
         {moment ? (
           <article className="oa-morning">
+            <label>Happy memory<select value={moment.id} onChange={(event) => go("Morning", event.target.value)}>{rows.map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select></label>
             <span className="oa-morning-sun">☀</span>
             <h2>{moment.title}</h2>
             <blockquote>{moment.quote || moment.description}</blockquote>
             {moment.description && <p>{moment.description}</p>}
             {sourceById(moment.sourceId)?.audioFile && (
+              <>
+              <p className="oa-muted">Recall playback with preceding context. Open the source for the complete recording.</p>
               <audio
                 controls
                 src={audio(sourceById(moment.sourceId)!, moment.start)}
               />
+              </>
             )}
             <div className="oa-actions">
               {sourceButton(moment.sourceId, "Return to the whole journal")}
               <button
                 onClick={() =>
-                  setSelected(
+                  go("Morning",
                     rows[
                       (rows.findIndex((r) => r.id === moment.id) + 1) %
                         rows.length
@@ -1894,6 +1899,7 @@ export default function Organizer() {
               Your original words are kept. No imagined scene is presented as a
               photograph of your life.
             </p>
+            <MemoryRecreations key={moment.id} moment={moment} records={(state!.recreations || []).filter((record) => record.momentId === moment.id)} configured={state!.configuration.images} refreshed={refresh} />
           </article>
         ) : (
           empty(
@@ -1963,6 +1969,9 @@ export default function Organizer() {
               unavailable, recordings remain playable and you can add a
               transcript.
             </p>
+          </div>
+          <div>
+            <h2>Memory recreations</h2><span className="oa-badge">{state!.configuration.images ? "Image provider available" : "Needs configuration"}</span><p>Happy mornings can create optional AI illustrations from a scene you review. Your original memories remain independently available.</p><button onClick={() => go("Morning")}>Open Happy mornings</button>
           </div>
           <div>
             <h2>Notion notes</h2>
