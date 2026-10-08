@@ -6,6 +6,7 @@ import type { Providers } from "./providers";
 import { homeSections, now } from "./model";
 import { Images, ConfiguredImages, type ImageProvider } from "./images";
 import { completeBackup, restoreBackup } from "./backup";
+import { Knowledge } from "./knowledge";
 
 const root = resolve(import.meta.dir, "..");
 export function createApplication(
@@ -16,6 +17,7 @@ export function createApplication(
   const store = new Store(directory),
     app = new Organizer(store, providers);
   const images = new Images(store, app, options.images || new ConfiguredImages());
+  const knowledge = new Knowledge(store);
   const json = (value: unknown, status = 200) =>
     Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
   async function fetchRequest(request: Request): Promise<Response> {
@@ -146,6 +148,9 @@ export function createApplication(
       }
       if (path === "/api/items" && request.method === "POST")
         return json(app.addItem(await request.json()), 201);
+      if(path === "/api/topics" && request.method === "POST")return json(knowledge.saveTopic(await request.json()),201);
+      const topicMatch=path.match(/^\/api\/topics\/([\w-]+)$/);
+      if(topicMatch && request.method === "PATCH")return json(knowledge.saveTopic(await request.json(),topicMatch[1]));
       match = path.match(/^\/api\/items\/([\w-]+)$/);
       if (match && request.method === "PATCH")
         return json(app.editItem(match[1], await request.json()));

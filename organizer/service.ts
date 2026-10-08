@@ -11,6 +11,7 @@ import {
   type Workspace,
 } from "./model";
 import { validateAnalysis, type Providers } from "./providers";
+import { knowledgeFields } from "./knowledge";
 import { endpointEvidence, endpointSource, evidenceSource } from "./evidence";
 import { knownSourceDate, markdownIdentity, markdownTitle } from "./markdown";
 
@@ -548,6 +549,11 @@ export class Organizer {
         history: [],
       };
       this.validParent(item, s);
+      knowledgeFields(item, patch, s);
+      if(item.kind === "example" && item.sourceId){
+        const prior=s.items.find(i=>i.kind==="example" && i.sourceId===item.sourceId && i.quote===item.quote && i.status==="confirmed");
+        if(prior)return prior;
+      }
       s.items.push(item);
       return item;
     });
@@ -590,6 +596,7 @@ export class Organizer {
       const item = s.items.find((i) => i.id === itemId);
       if (!item) throw new InputError("Item not found.", 404);
       const updated = { ...item };
+      knowledgeFields(updated, patch, s);
       for (const key of [
         "title",
         "description",
