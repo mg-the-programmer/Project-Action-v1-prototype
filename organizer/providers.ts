@@ -214,6 +214,7 @@ export function validateAnalysis(
       !r.description?.trim() ||
       typeof r.quote !== "string" ||
       !evidenceExists(source.text, r.quote) ||
+      !evidenceExists(state.sources.find(original => original.id === source.id)?.text || "", r.quote) ||
       ![...kinds, "context"].includes(r.kind as any)
     )
       continue;

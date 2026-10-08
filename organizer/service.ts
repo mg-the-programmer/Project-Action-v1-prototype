@@ -504,7 +504,7 @@ export class Organizer {
     this.enqueue("thread-" + threadId, async () => {
       try {
         const state = this.store.read(),
-          current = state.sources.filter((s) => s.threadId === threadId),
+          current = eligibleSources(state).filter((s) => s.threadId === threadId),
           context = await this.reflectionContext(state, current);
         const raw = await this.providers.analyze(
           current,
@@ -534,9 +534,9 @@ export class Organizer {
           const t = s.threads.find((t) => t.id === threadId)!;
           t.busy = false;
           t.error =
-            error instanceof Error
+            error instanceof InputError
               ? error.message
-              : "Could not organize this reflection. Retry or organize manually.";
+              : "Could not organize this reflection. Your journals are saved; check analysis configuration, retry, or organize manually.";
         });
       }
     });
@@ -679,7 +679,7 @@ export class Organizer {
         this.validParent(updated, s);
         const source = s.sources.find((x) => x.id === updated.sourceId);
         if (
-          source?.threadId &&
+          item.status !== "confirmed" && source?.threadId &&
           s.threads.find((t) => t.id === source.threadId)?.status !== "finished"
         )
           throw new InputError("Finish reflection before approving work.");
