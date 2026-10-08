@@ -90,6 +90,7 @@ export default function Organizer() {
   const [captureThread, setCaptureThread] = useState(
     params.get("thread") || "",
   );
+  const [promptedBy, setPromptedBy] = useState(params.get("promptedBy") || "");
   const [recording, setRecording] = useState(false),
     [recorded, setRecorded] = useState<File | null>(null);
   const [recordedUrl, setRecordedUrl] = useState("");
@@ -147,6 +148,7 @@ export default function Organizer() {
       setSelected(p.get("id") || "");
       setReaderVersion(Number(p.get("version")) || undefined);
       setCaptureThread(p.get("thread") || "");
+      setPromptedBy(p.get("promptedBy") || "");
       if (p.get("view") === "Review") setFilter("all");
       if (p.get("view") === "Work") setFilter("project");
     };
@@ -162,8 +164,8 @@ export default function Organizer() {
     setRecordedUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [recorded]);
-  function go(page: string, item = "", thread = captureThread, version?: number) {
-    if (page !== "NewJournal") clearCapture();
+  function go(page: string, item = "", thread = "", version?: number, prompt = "") {
+    if (page !== "NewJournal" || thread !== captureThread) clearCapture();
     setView(page);
     setSelected(item);
     setReaderVersion(version);
@@ -180,7 +182,9 @@ export default function Organizer() {
     if (version) url.searchParams.set("version", String(version));
     if (page === "NewJournal") {
       setCaptureThread(thread);
+      setPromptedBy(prompt);
       if (thread) url.searchParams.set("thread", thread);
+      if (prompt) url.searchParams.set("promptedBy", prompt);
     }
     history.pushState(null, "", url);
     window.scrollTo(0, 0);
@@ -275,6 +279,7 @@ export default function Organizer() {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     form.set("mode", mode);
+    if (mode === "current" && promptedBy) form.set("promptedBy", promptedBy);
     form.delete("files");
     const files = (
       e.currentTarget.elements.namedItem("files") as HTMLInputElement
@@ -336,6 +341,7 @@ export default function Organizer() {
     if (ok) {
       captureForm.current?.reset();
       setRecorded(null);
+      if (mode === "current") { setPromptedBy(""); const url = new URL(location.href); url.searchParams.delete("promptedBy"); history.replaceState(null, "", url); }
     }
   }
   function heading(title: string, subtitle: string, action?: React.ReactNode) {
@@ -651,8 +657,12 @@ export default function Organizer() {
     );
   }
   function connectionCard(l: Connection) {
-    const from = sourceById(l.from),
-      to = sourceById(l.to);
+    const fromItem = state!.items.find((item) => item.id === l.from), toItem = state!.items.find((item) => item.id === l.to);
+    const from = sourceById(l.from) || sourceById(fromItem?.sourceId);
+    const toOriginal = sourceById(l.to) || sourceById(toItem?.sourceId);
+    const version = l.toVersion || toItem?.sourceVersion;
+    const snapshot = toOriginal?.versions?.find((entry) => entry.version === version);
+    const to = toOriginal && snapshot ? { ...toOriginal, text: snapshot.text, segments: snapshot.segments } : toOriginal;
     return (
       <article className="oa-recall" key={l.id}>
         <div className="oa-eyebrow">
@@ -677,7 +687,13 @@ export default function Organizer() {
           </div>
         )}
         <div className="oa-actions">
-          {sourceButton(l.to, "Revisit this moment")}
+          {sourceButton(to?.id, "Revisit this moment", version)}
+          {to && <button disabled={busy} onClick={async () => {
+            const thread = state!.threads.find((entry) => entry.id === from?.threadId);
+            if (thread?.busy) { setError("Wait for this reflection to finish organizing before adding a follow-up."); return; }
+            if (thread?.status === "finished" && !(await act(() => call(`threads/${thread.id}/reopen`, "POST", {}), "Reflection reopened; approved work is kept."))) return;
+            go("NewJournal", "", thread?.id || "", undefined, to.id);
+          }}>Add a journal from this reminder</button>}
           {l.status !== "confirmed" && (
             <button
               disabled={busy}
@@ -699,7 +715,7 @@ export default function Organizer() {
           <summary>What reminded me of this?</summary>
           <p>{l.label}</p>
           {l.fromQuote && <blockquote>{l.fromQuote}</blockquote>}
-          {sourceButton(from?.id, "Read this journal")}
+          {sourceButton(from?.id, "Read this journal", l.fromVersion || fromItem?.sourceVersion)}
         </details>
       </article>
     );
@@ -725,12 +741,14 @@ export default function Organizer() {
             <select
               value={captureThread}
               onChange={(e) => {
+                clearCapture();
                 setCaptureThread(e.target.value);
-                setRecorded(null);
+                setPromptedBy("");
                 const url = new URL(location.href);
                 if (e.target.value)
                   url.searchParams.set("thread", e.target.value);
                 else url.searchParams.delete("thread");
+                url.searchParams.delete("promptedBy");
                 history.replaceState(null, "", url);
               }}
             >
@@ -745,9 +763,11 @@ export default function Organizer() {
         </div>
         <div className="oa-reflection-layout">
           <section>
-            {sources.map((s) => (
+            {sources.map((s, index) => (
               <article className="oa-current-source" key={s.id}>
+                <p className="oa-eyebrow">Reflection journal {index + 1}</p>
                 {sourceRow(s)}
+                {s.promptedBy && <p className="oa-muted">Prompted by: {sourceButton(s.promptedBy, sourceById(s.promptedBy)?.title || "Earlier moment")}</p>}
                 {s.audioFile && <audio controls src={audio(s)} />}
                 <p className="oa-preserve-text">
                   {s.text ||
@@ -783,6 +803,8 @@ export default function Organizer() {
                   Journal title
                   <input name="title" placeholder="Give this moment a name" />
                 </label>
+                <label>Earlier moment that prompted this journal<select value={promptedBy} onChange={(event) => { setPromptedBy(event.target.value); const url = new URL(location.href); if (event.target.value) url.searchParams.set("promptedBy", event.target.value); else url.searchParams.delete("promptedBy"); history.replaceState(null, "", url); }}><option value="">No particular moment</option>{state!.sources.filter((source) => source.origin !== "current" || source.threadId === captureThread || state!.threads.find((entry) => entry.id === source.threadId)?.status === "finished").map((source) => <option key={source.id} value={source.id}>{source.title}</option>)}</select></label>
+                {promptedBy && sourceButton(promptedBy, "Revisit the prompting journal")}
                 <label>
                   Upload a journal
                   <input
@@ -1440,8 +1462,10 @@ export default function Organizer() {
               );
             })}
             {!links.length && <p>No connections kept or suggested yet.</p>}
+            <h3>Recall cues from this source</h3>{confirmed.filter((item) => item.kind === "cue" && item.sourceId === source.id).map(itemCard)}
+            {!confirmed.some((item) => item.kind === "cue" && item.sourceId === source.id) && <p className="oa-muted">No recall cues kept from this source yet.</p>}
             <h3>Thoughts from this source</h3>
-            {confirmed.filter((i) => i.sourceId === source.id).map(itemCard)}
+            {confirmed.filter((i) => i.kind !== "cue" && i.sourceId === source.id).map(itemCard)}
           </aside>
         </div>
       </>
