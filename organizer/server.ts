@@ -5,6 +5,7 @@ import { ConfiguredProviders } from "./providers";
 import type { Providers } from "./providers";
 import { homeSections, now } from "./model";
 import { Images, ConfiguredImages, type ImageProvider } from "./images";
+import { completeBackup, restoreBackup } from "./backup";
 
 const root = resolve(import.meta.dir, "..");
 export function createApplication(
@@ -159,6 +160,10 @@ export function createApplication(
             "Cache-Control": "no-store",
           },
         });
+      if(path === "/api/backup" && request.method === "GET") {
+        return new Response(JSON.stringify(await completeBackup(store,app)),{headers:{"Content-Type":"application/json","Content-Disposition":'attachment; filename="project-action-complete-backup.json"',"Cache-Control":"no-store"}});
+      }
+      if(path === "/api/restore" && request.method === "POST") return json(await restoreBackup(store,app,await request.json()),201);
       if (path === "/api/import-existing" && request.method === "POST") {
         if (!process.env.SUPABASE_URL || !process.env.SUPABASE_KEY)
           throw new InputError(
