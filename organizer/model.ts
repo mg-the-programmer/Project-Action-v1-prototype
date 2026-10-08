@@ -29,6 +29,8 @@ export type Source = {
   identityWarning?: string;
   importedAt?: string;
   recordedAt?: string;
+  notionLastEditedAt?: string;
+  notionLastSyncedAt?: string;
   audioFile?: string;
   audioType?: string;
   originalFile?: string;
@@ -140,6 +142,7 @@ export type Workspace = {
   topics?: Topic[];
   version: 1;
   sources: Source[];
+  notion?: NotionState;
   items: Item[];
   links: Connection[];
   threads: Thread[];
@@ -148,6 +151,8 @@ export type Workspace = {
   revision: number;
   recreations?: Recreation[];
 };
+export type NotionSelection = { id: string; type: "page" | "data_source" | "database" };
+export type NotionState = { selected: NotionSelection[]; syncOnOpen: boolean; busy: boolean; lastAttempt?: string; lastSuccess?: string; error?: string; summary?: { imported: number; updated: number; unchanged: number; excluded: number } };
 export type Topic = {id:string;title:string;description:string;createdAt:string};
 export const emptyWorkspace = (): Workspace => ({
   version: 1,
