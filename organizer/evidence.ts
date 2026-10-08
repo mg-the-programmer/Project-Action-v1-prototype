@@ -33,5 +33,6 @@ export function evidenceSource(source: Source, version?: number): Source {
 export function endpointEvidence(state: Workspace, endpoint: string, quote: string, version?: number) {
   const source = endpointSource(state, endpoint);
   const item = state.items.find(item => item.id === endpoint);
-  return !!source && evidenceExists(evidenceSource(source, version ?? item?.sourceVersion).text, quote);
+  return !!source && (!item || evidenceExists(item.quote, quote)) &&
+    evidenceExists(evidenceSource(source, version ?? item?.sourceVersion).text, quote);
 }

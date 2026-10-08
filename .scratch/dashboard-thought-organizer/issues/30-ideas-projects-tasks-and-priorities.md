@@ -1,6 +1,6 @@
 # 30: Ideas, projects, tasks and priorities
 
-Status: ready-for-agent
+Status: claimed
 Grouped plan: 05
 Spec: ../spec.md
 
@@ -20,4 +20,6 @@ Blocked by: 27
 ## Comments
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
+
+- 2026-10-09 backend evidence: manual work retains current state, outcome, motivation and a chosen unfinished next task. Promotion preserves identity; movement/completion clears stale next-task selection; confirmed edits retain the full earlier record/evidence. Invalid lanes, dangling task selections and review/category changes stranding children are refused. Three API journeys in `organizer/work-api.test.ts` pass; all 28 organizer tests pass with 181 assertions and organizer TypeScript checks pass. UI/browser work remains pending, so this slice stays claimed.
 

@@ -272,6 +272,7 @@ export function validateAnalysis(
       typeof r.toQuote !== "string" ||
       !evidenceExists(from.text, r.fromQuote) ||
       !evidenceExists(to.text, r.toQuote) ||
+      (targetItem && !evidenceExists(targetItem.quote, r.toQuote)) ||
       !r.reason?.trim() ||
       !r.label?.trim()
     )

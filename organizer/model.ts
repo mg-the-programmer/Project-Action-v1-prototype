@@ -58,9 +58,13 @@ export type Item = {
   done: boolean;
   hidden: boolean;
   topic: string;
+  currentState?: string;
+  outcome?: string;
+  motivation?: string;
+  nextTaskId?: string;
   createdAt: string;
   start?: number;
-  history: { title: string; description: string; at: string }[];
+  history: (Partial<Omit<Item, "history">> & { title: string; description: string; at: string })[];
 };
 export type Connection = {
   id: string;
