@@ -1087,6 +1087,10 @@ export default function Organizer() {
     );
   }
   function itemCard(i: Item) {
+    const originalSource = sourceById(i.sourceId);
+    const snapshot = originalSource?.versions?.find((version) => version.version === i.sourceVersion);
+    const evidence = originalSource && snapshot ? { ...originalSource, text: snapshot.text, segments: snapshot.segments } : originalSource;
+    const cueStart = evidence && i.quote ? passageStart(evidence, i.quote) : undefined;
     return (
       <article className="oa-record" key={i.id}>
         <span className="oa-eyebrow">
@@ -1097,6 +1101,10 @@ export default function Organizer() {
         <p>{i.description}</p>
         {i.kind === "example" && <><p><strong>Experience:</strong> {i.event || "No additional event details saved."}</p>{i.meaning && <p><strong>Meaning:</strong> {i.meaning}</p>}{i.lesson && <p><strong>Lesson:</strong> {i.lesson}</p>}<p className="oa-muted">Event date: {i.eventDate || "unknown"} · Saved {date(i.createdAt)} · {i.reuseEligible === false ? "Excluded from assistance" : "Eligible for relevant assistance"}</p></>}
         {!!i.topicIds?.length && <p className="oa-muted">Topics: {i.topicIds.map((id) => state!.topics?.find((topic) => topic.id === id)?.title).filter(Boolean).join(" · ")}</p>}
+        {i.kind === "goal" && <><p className="oa-muted">Direction · {i.directionType || "goal"}</p>{i.currentState && <p><strong>Current state:</strong> {i.currentState}</p>}{i.outcome && <p><strong>Desired outcome:</strong> {i.outcome}</p>}{i.finishCriteria && <p><strong>Finished when:</strong> {i.finishCriteria}</p>}</>}
+        {i.kind === "belief" && <p className="oa-muted">{i.personaType || "belief"} · {i.theme || "No theme chosen"} · Event date {i.eventDate || "unknown"}</p>}
+        {!!i.directionIds?.length && <p>Related Direction: {i.directionIds.map((id) => state!.items.find((entry) => entry.id === id)?.title).filter(Boolean).join(" · ")}</p>}
+        {evidence?.audioFile && <><p className="oa-muted">{cueStart === undefined ? "No verified passage offset; play the complete source." : "Replay this passage with preceding context."}</p><audio controls src={audio(evidence, cueStart)} /></>}
         <div className="oa-actions">
           {sourceButton(i.sourceId, "Read original source", i.sourceVersion)}
           <button className="oa-text" onClick={() => setModal(i)}>
@@ -1131,6 +1139,8 @@ export default function Organizer() {
                   {date(h.at)} · {h.title}
                 </p>
                 <p>{h.description}</p>
+                {h.currentState && <p>Current state: {h.currentState}</p>}{h.outcome && <p>Outcome: {h.outcome}</p>}{h.finishCriteria && <p>Finished when: {h.finishCriteria}</p>}{h.motivation && <p>Motivation: {h.motivation}</p>}{h.theme && <p>Theme: {h.theme}</p>}{h.eventDate && <p>Event date: {h.eventDate}</p>}{h.directionType && <p>Direction type: {h.directionType}</p>}{h.personaType && <p>Persona type: {h.personaType}</p>}
+                {h.sourceId && sourceButton(h.sourceId, "Inspect earlier evidence", h.sourceVersion)}
               </div>
             ))}
           </details>
@@ -1183,6 +1193,7 @@ export default function Organizer() {
               )}
             </div>
             <section className="oa-work-progress"><h2>Progress toward the outcome</h2><p><strong>Current state:</strong> {w.currentState || "Not recorded yet."}</p><p><strong>Desired outcome:</strong> {w.outcome || "Not recorded yet."}</p><p><strong>Motivation:</strong> {w.motivation || w.description || "Not recorded yet."}</p><label>One next task<select disabled={busy} value={w.nextTaskId || ""} onChange={(event) => void act(() => call(`items/${w.id}`, "PATCH", { nextTaskId: event.target.value }))}><option value="">No task selected</option>{tasks.filter((task) => task.parentId === w.id && !task.done).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label></section>
+            <section><h2>Goals this work advances</h2>{w.goalIds?.length ? w.goalIds.map((id) => { const goal = confirmed.find((entry) => entry.id === id); return goal ? <button key={id} className="oa-text" onClick={() => go("Direction", id)}>{goal.title} →</button> : null; }) : <p className="oa-muted">No goal link chosen. Exploration can remain unaligned.</p>}</section>
             <section>
               <div className="oa-section-heading">
                 <h2>Next steps</h2>
@@ -1860,29 +1871,34 @@ export default function Organizer() {
     );
   }
   function persona(direction = false) {
-    return (
-      <>
-        {heading(
-          direction ? "Choose where you’re headed." : "What matters to you, as it changes.",
-          "Confirmed thoughts. Earlier wording stays in the history.",
-          <button onClick={() => manual(direction ? "goal" : "belief")}>
-            {direction ? "＋ Add goal" : "＋ Add belief"}
-          </button>,
-        )}
-        <div>
-          {!direction &&
-          <section>
-            <h2>Beliefs, values & frameworks</h2>
-            {confirmed.filter((i) => i.kind === "belief").map(itemCard)}
-          </section>}
-          {direction &&
-          <section>
-            <h2>Direction & goals</h2>
-            {confirmed.filter((i) => i.kind === "goal").map(itemCard)}
-          </section>}
+    const records = confirmed.filter((item) => item.kind === (direction ? "goal" : "belief") && (item.title + " " + item.description + " " + (item.theme || "")).toLowerCase().includes(query.toLowerCase()));
+    const selectedRecord = records.find((item) => item.id === selected);
+    const themes = [...new Set(records.map((item) => item.theme || "Unsorted"))];
+    return <>
+      {heading(direction ? "Choose where you’re headed." : "What matters to you, as it changes.",
+        direction ? "Your mission, goals, strategies, challenges and narratives. You choose what guides your work." : "Confirmed beliefs, values and frameworks, organized by your own themes.",
+        <button onClick={() => manual(direction ? "goal" : "belief")}>＋ Add {direction ? "Direction record" : "Persona statement"}</button>)}
+      <label>Find {direction ? "Direction" : "a Persona statement"}<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      {direction ? <div className="oa-direction-sections">
+        {["mission", "goal", "strategy", "challenge", "narrative"].map((type) => <section key={type}>
+          <div className="oa-section-heading"><h2>{({ mission: "Mission", goal: "Goals", strategy: "Strategies", challenge: "Challenges", narrative: "Narratives" } as Record<string, string>)[type]}</h2>
+            <button className="oa-text" onClick={() => setModal({ kind: "goal", directionType: type as Item["directionType"], title: "", description: "", lane: "Later" })}>＋ Add {type}</button>
+          </div>
+          {records.filter((item) => (item.directionType || "goal") === type).map(itemCard)}
+          {!records.some((item) => (item.directionType || "goal") === type) && <p className="oa-muted">No {type} chosen yet. Add one when it is useful to you.</p>}
+        </section>)}
+      </div> : <>
+        <div className="oa-persona-map" aria-label="Persona map grouped by theme">
+          {themes.map((theme) => <section className="oa-persona-theme" key={theme}><h2>{theme}</h2><div className="oa-persona-branches">
+            {records.filter((item) => (item.theme || "Unsorted") === theme).map((item) => <button className={selected === item.id ? "oa-persona-node selected" : "oa-persona-node"} key={item.id} onClick={() => go("Persona", item.id)}><small>{item.personaType || "belief"}</small><span>{item.title}</span>{!!item.directionIds?.length && <small>{item.directionIds.length} Direction links</small>}</button>)}
+          </div></section>)}
         </div>
-      </>
-    );
+        {!records.length && empty("Your own words belong here.", "Add a belief, value or framework directly, or review an evidence-backed suggestion from a finished journal.")}
+        {selectedRecord ? <section><div className="oa-section-heading"><h2>Selected statement and evidence</h2><button onClick={() => go("Persona")}>Show all statements</button></div>{itemCard(selectedRecord)}</section> :
+          !!records.length && <details><summary>All current statements and evidence</summary>{records.map(itemCard)}</details>}
+      </>}
+      <p className="oa-muted">Saved statements reflect your confirmed choices. Journal suggestions await review in the inbox.</p>
+    </>;
   }
   function settings() {
     return (
@@ -1972,6 +1988,9 @@ export default function Organizer() {
                 ...(["learning", "example"].includes(String(f.get("kind"))) ? { topicIds: f.getAll("topicIds").map(String) } : {}),
                 ...(String(f.get("kind")) === "example" ? { event: String(f.get("event") || ""), meaning: String(f.get("meaning") || ""), lesson: String(f.get("lesson") || ""), eventDate: String(f.get("eventDate") || ""), reuseEligible: f.has("reuseEligible") } : {}),
                 ...(["project", "idea"].includes(String(f.get("kind"))) ? { currentState: String(f.get("currentState") || ""), outcome: String(f.get("outcome") || ""), motivation: String(f.get("motivation") || ""), nextTaskId: String(f.get("nextTaskId") || "") } : {}),
+                ...(String(f.get("kind")) === "goal" ? { directionType: String(f.get("directionType")), currentState: String(f.get("currentState") || ""), outcome: String(f.get("outcome") || ""), finishCriteria: String(f.get("finishCriteria") || ""), eventDate: String(f.get("eventDate") || "") } : {}),
+                ...(String(f.get("kind")) === "belief" ? { personaType: String(f.get("personaType")), theme: String(f.get("theme") || ""), directionIds: f.getAll("directionIds").map(String), eventDate: String(f.get("eventDate") || "") } : {}),
+                ...(["project", "idea", "goal"].includes(String(f.get("kind"))) ? { goalIds: f.getAll("goalIds").map(String) } : {}),
                 parentId: String(f.get("parentId") || ""),
                 lane: String(f.get("lane")),
                 status: "confirmed",
@@ -2031,6 +2050,10 @@ export default function Organizer() {
             {["learning", "example"].includes(modal.kind || "") && <fieldset className="oa-topic-picker"><legend>Learning topics</legend>{(state!.topics || []).map((topic) => <label className="oa-check" key={topic.id}><input type="checkbox" name="topicIds" value={topic.id} defaultChecked={modal.topicIds?.includes(topic.id)} />{topic.title}</label>)}{!state!.topics?.length && <p className="oa-muted">Create a topic in Learnings when you want to group this thought.</p>}</fieldset>}
             {modal.kind === "example" && <><label>What happened<textarea name="event" defaultValue={modal.event} rows={3} /></label><label>Why it mattered<textarea name="meaning" defaultValue={modal.meaning} rows={2} /></label><label>Lesson from this experience<textarea name="lesson" defaultValue={modal.lesson} rows={2} /></label><label>Actual event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label><label className="oa-check"><input type="checkbox" name="reuseEligible" defaultChecked={modal.reuseEligible !== false} />Allow this example in relevant assistance</label></>}
             {["project", "idea"].includes(modal.kind || "") && <><label>Current state<textarea name="currentState" defaultValue={modal.currentState} rows={2} /></label><label>Desired outcome<textarea name="outcome" defaultValue={modal.outcome} rows={2} /></label><label>Why you started<textarea name="motivation" defaultValue={modal.motivation} rows={2} /></label><label>One next task<select name="nextTaskId" defaultValue={modal.nextTaskId || ""}><option value="">No task selected</option>{tasks.filter((task) => task.parentId === modal.id && !task.done).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label></>}
+            {modal.kind === "goal" && <><label>Direction record type<select name="directionType" defaultValue={modal.directionType || "goal"}>{["mission", "goal", "strategy", "challenge", "narrative"].map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}</select></label><label>Current state<textarea name="currentState" defaultValue={modal.currentState} rows={2} /></label><label>Desired outcome<textarea name="outcome" defaultValue={modal.outcome} rows={2} /></label><label>Checkable finish criteria<textarea name="finishCriteria" defaultValue={modal.finishCriteria} rows={2} /></label></>}
+            {["goal", "belief"].includes(modal.kind || "") && <label>Known event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label>}
+            {modal.kind === "belief" && <><label>Persona statement type<select name="personaType" defaultValue={modal.personaType || "belief"}>{["belief", "value", "framework"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Theme<input name="theme" defaultValue={modal.theme} placeholder="e.g. Creativity or relationships" /></label><fieldset className="oa-topic-picker"><legend>Related Direction records</legend>{confirmed.filter((entry) => entry.kind === "goal").map((entry) => <label className="oa-check" key={entry.id}><input type="checkbox" name="directionIds" value={entry.id} defaultChecked={modal.directionIds?.includes(entry.id)} />{entry.title}</label>)}</fieldset></>}
+            {["project", "idea", "goal"].includes(modal.kind || "") && <fieldset className="oa-topic-picker"><legend>Confirmed goals this advances</legend>{confirmed.filter((entry) => entry.kind === "goal" && (entry.directionType || "goal") === "goal" && entry.id !== modal.id).map((entry) => <label className="oa-check" key={entry.id}><input type="checkbox" name="goalIds" value={entry.id} defaultChecked={modal.goalIds?.includes(entry.id)} />{entry.title}</label>)}<p className="oa-muted">Leave unlinked when no chosen goal applies.</p></fieldset>}
             <label>
               Project or idea this belongs to
               <select name="parentId" defaultValue={modal.parentId || ""}>
