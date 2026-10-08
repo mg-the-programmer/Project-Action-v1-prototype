@@ -9,6 +9,7 @@ export const kinds = [
   "goal",
   "achievement",
   "happy",
+  "cue",
 ] as const;
 export type Kind = (typeof kinds)[number];
 export type Lane = "Now" | "Next" | "Later";
@@ -126,6 +127,7 @@ export const defaultPreferences = (): Preferences => ({
   sidebar: "shown",
 });
 export type Workspace = {
+  baseline?: {ready:boolean;markedAt?:string};
   topics?: Topic[];
   version: 1;
   sources: Source[];

@@ -4,6 +4,7 @@ import {
   id,
   now,
   evidenceExists,
+  passageStart,
   findRelated,
   kinds,
   type Source,
@@ -527,6 +528,7 @@ export class Organizer {
     if (!patch.title?.trim() || !kinds.includes(patch.kind as any))
       throw new InputError("Choose a category and a concrete English title.");
     const source = patch.sourceId ? this.source(patch.sourceId) : undefined;
+    if(patch.kind === "cue" && !source)throw new InputError("A recall cue needs an original journal passage.");
     if (source && !evidenceExists(source.text, patch.quote || ""))
       throw new InputError("Choose an original passage from this source.");
     if (
@@ -543,6 +545,7 @@ export class Organizer {
         description: patch.description?.trim() || "",
         sourceId: source?.id,
         sourceVersion: source ? source.sourceVersion || 1 : undefined,
+        start: source ? passageStart(source,patch.quote || "") : undefined,
         quote: patch.quote || "",
         status: "confirmed",
         lane: patch.lane || "Later",

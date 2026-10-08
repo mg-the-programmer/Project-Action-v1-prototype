@@ -153,6 +153,15 @@ export function createApplication(
         return json(app.addItem(await request.json()), 201);
       if(path === "/api/topics" && request.method === "POST")return json(knowledge.saveTopic(await request.json()),201);
       if(path === "/api/context" && request.method === "GET")return json(await memory.context(url.searchParams.get("query")));
+      if(path === "/api/baseline" && ["GET","PATCH"].includes(request.method)){
+        if(request.method === "PATCH"){
+          const body=await request.json();
+          if(typeof body.ready!=="boolean")throw new InputError("Choose whether the historical baseline is ready.");
+          store.update(s=>{s.baseline={ready:body.ready,markedAt:now()};});
+        }
+        const s=store.read(),historical=s.sources.filter(source=>source.origin!=="current");
+        return json({...s.baseline,ready:s.baseline?.ready || false,saved:historical.length,indexed:historical.filter(source=>source.status==="ready").length,failed:historical.filter(source=>source.status==="failed" || source.status==="needs-transcript").length,processing:historical.filter(source=>["saved","transcribing","analyzing"].includes(source.status)).length,awaitingReview:s.items.filter(i=>i.status==="suggested" && historical.some(source=>source.id===i.sourceId)).length});
+      }
       if(path === "/api/ask" && request.method === "POST")return json(await memory.ask((await request.json()).question));
       const topicMatch=path.match(/^\/api\/topics\/([\w-]+)$/);
       if(topicMatch && request.method === "PATCH")return json(knowledge.saveTopic(await request.json(),topicMatch[1]));
