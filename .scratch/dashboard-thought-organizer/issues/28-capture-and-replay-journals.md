@@ -1,0 +1,32 @@
+# 28: Capture and replay journals
+
+Status: claimed
+Grouped plan: 03
+Spec: ../spec.md
+
+**What it delivers:** Write, upload or record a journal; preview audio, recover processing failures and replay saved originals.
+
+Blocked by: None
+
+**Spec stories:** 16, 18, 19, 29, 30, 31, 42, 76, 132.
+
+**Merged from 40-ticket draft:** 03, 04.
+
+#### Upload, write and replay a durable journal
+
+- [ ] Audio/text originals are retained before authenticated transcription/analysis; supported transcripts are readable beside full playback.
+- [ ] Progress, interrupted-job recovery, retry and manual transcript fallback preserve source identity and do not expose provider errors or keys.
+- [ ] Typed text accompanying audio is explicitly its transcript; ambiguous inputs are rejected without discarding user text.
+- [ ] Duplicate capture opens the existing source/thread; API persistence checks and real audio playback/transcription checks are recorded separately.
+
+#### Record and preview a journal in the browser
+
+- [ ] Recording controls preview audio and allow discarding before submission without creating a source.
+- [ ] Permission denial and unavailable microphones provide a useful upload/write fallback.
+- [ ] Microphone tracks and temporary previews are cleaned up; switching views does not leave unexplained recording running.
+- [ ] A submitted recording survives reload and processing failure; browser checks cover actual recording/playback and permission failure.
+
+## Comments
+
+- Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
+

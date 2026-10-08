@@ -1,7 +1,7 @@
 ---
 principal_stated_goal: "Make this into a proper flow. Like an end to end application"
-phase: verify
-progress: 5/7
+phase: climbing
+progress: 0/25
 ---
 
 ## Problem
@@ -55,3 +55,10 @@ API-level Bun tests use a temporary isolated store and stub provider transports.
 - The production application is running as a hidden local process on port 3011. Home, both built assets and the workspace endpoint respond successfully over HTTP. The development proxy accepts its local page origin and rejects foreign origins.
 - C1 and the browser portion of C7 remain unverified: the available browser control timed out binding and opening the local application. Desktop/mobile render, real microphone permission and live transcription are not claimed as passing.
 - The app's core durable flow is implemented. Live Notion synchronization, generated morning images, complete TELOS fields, personalized Ask, semantic context ranking at scale and advanced graph layout remain outside this implementation. Existing 25 spec tickets are not marked complete.
+
+## Current implementation scope — 2026-10-09
+
+Implement the approved 25-slice grouped plan against the full 134-story spec. Active tracker identities are 26–50; see .scratch/dashboard-thought-organizer/map.md. Earlier claims above record the previous implementation only and are not evidence that the expanded spec is complete. Every active issue retains its own acceptance checklist and falsifiers through API journeys, rendered interactions and live capability checks.
+
+The run uses implementer worktrees and integration review as requested by implement-spec. The inherited API seam is approved in spec Testing Decisions. Originals and pending work were captured in baseline ce96e2b. No remote push/publication is required by this local tracker.
+
