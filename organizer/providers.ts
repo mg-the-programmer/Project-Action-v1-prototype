@@ -9,6 +9,7 @@ import {
   type Connection,
   type Segment,
 } from "./model";
+import { evidenceSource, passageIdentity } from "./evidence";
 
 export type Analysis = { items: Partial<Item>[]; links: Partial<Connection>[] };
 export interface Providers {
@@ -205,14 +206,27 @@ export function validateAnalysis(
       ![...kinds, "context"].includes(r.kind as any)
     )
       continue;
-    // One source passage/category identity survives reanalysis and review.
+    const kind =
+      r.kind === "task" &&
+      /^(?:so\s+)?test(?:\s+it)?[.!]?$/i.test(r.quote.trim())
+        ? "context"
+        : r.kind!;
+    const evidence = passageIdentity(source, r.quote);
+    const previous = state.items.find(i =>
+      i.sourceId === source.id && (i.proposalKind || i.kind) === kind &&
+      passageIdentity(evidenceSource(source, i.sourceVersion), i.quote) === evidence);
+    // Preserve legacy IDs as well as reviewed wording and decisions.
     const key = Bun.hash(
-      `${source.id}:${r.kind}:${r.quote.replace(/\s+/g, " ")}`,
+      `${source.id}:${kind}:${evidence}`,
     ).toString();
-    if (
-      state.items.some((i) => i.id === key) ||
-      items.some((i) => i.id === key)
-    )
+    if (previous) {
+      if (previous.status === "suggested") {
+        previous.title = r.title.trim().slice(0, 300);
+        previous.description = r.description.trim();
+      }
+      continue;
+    }
+    if (items.some((i) => i.id === key))
       continue;
     const start = passageStart(source, r.quote);
     const parent = state.items.find(
@@ -221,18 +235,15 @@ export function validateAnalysis(
         i.status === "confirmed" &&
         ["project", "idea"].includes(i.kind),
     );
-    const kind =
-      r.kind === "task" &&
-      /^(?:so\s+)?test(?:\s+it)?[.!]?$/i.test(r.quote.trim())
-        ? "context"
-        : r.kind!;
     items.push({
       id: key,
       kind,
+      proposalKind: kind,
       title: r.title.trim().slice(0, 300),
       description: r.description.trim(),
       quote: r.quote,
       sourceId: source.id,
+      sourceVersion: source.sourceVersion || 1,
       parentId: parent?.id,
       topic: String(r.topic || ""),
       status: "suggested",
@@ -247,7 +258,10 @@ export function validateAnalysis(
   const links: Connection[] = [];
   for (const r of Array.isArray(raw.links) ? raw.links : []) {
     const from = sourceMap.get(String(r.from)),
-      to = sourceMap.get(String(r.to));
+      targetItem = state.items.find(item => item.id === r.to && item.status === "confirmed" && !item.hidden),
+      targetSource = sourceMap.get(String(r.to)) ||
+        (targetItem ? sourceMap.get(String(targetItem.sourceId)) : undefined),
+      to = targetSource && targetItem ? evidenceSource(targetSource, targetItem.sourceVersion) : targetSource;
     if (
       !from ||
       !to ||
@@ -262,20 +276,33 @@ export function validateAnalysis(
       !r.label?.trim()
     )
       continue;
-    const key = Bun.hash(`${from.id}:${to.id}`).toString();
-    if (
-      state.links.some((l) => l.id === key) ||
-      links.some((l) => l.id === key)
-    )
+    const toId = targetItem?.id || to.id;
+    const fromEvidence = passageIdentity(from, r.fromQuote);
+    const toEvidence = passageIdentity(to, r.toQuote);
+    const previous = state.links.find(link =>
+      link.from === from.id && link.to === toId &&
+      passageIdentity(evidenceSource(from, link.fromVersion), link.fromQuote) === fromEvidence &&
+      passageIdentity(evidenceSource(targetSource!, link.toVersion ?? targetItem?.sourceVersion), link.toQuote) === toEvidence);
+    const key = Bun.hash(`${from.id}:${toId}:${fromEvidence}:${toEvidence}`).toString();
+    if (previous) {
+      if (previous.status === "suggested") {
+        previous.label = r.label.trim();
+        previous.reason = r.reason.trim();
+      }
+      continue;
+    }
+    if (links.some((l) => l.id === key))
       continue;
     links.push({
       id: key,
       from: from.id,
-      to: to.id,
+      to: toId,
       label: r.label,
       reason: r.reason,
       fromQuote: r.fromQuote,
       toQuote: r.toQuote,
+      fromVersion: from.sourceVersion || 1,
+      toVersion: targetItem?.sourceVersion || targetSource!.sourceVersion || 1,
       status: "suggested",
       comments: [],
     });

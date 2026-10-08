@@ -11,6 +11,7 @@ import {
   type Workspace,
 } from "./model";
 import { validateAnalysis, type Providers } from "./providers";
+import { endpointEvidence, endpointSource, evidenceSource } from "./evidence";
 
 export class InputError extends Error {
   constructor(
@@ -74,6 +75,14 @@ export class Organizer {
     const source = this.store.read().sources.find((s) => s.id === sourceId);
     if (!source) throw new InputError("Journal or note not found.", 404);
     return source;
+  }
+  private requireCurrentEvidence(state: Workspace, sources: Source[]) {
+    if (sources.some(snapshot => {
+      const current = state.sources.find(source => source.id === snapshot.id);
+      return !current || current.text !== snapshot.text ||
+        JSON.stringify(current.segments) !== JSON.stringify(snapshot.segments);
+    }))
+      throw new InputError("A source changed during analysis. Retry to use its corrected evidence.");
   }
   createThread(title = "New reflection") {
     const thread = {
@@ -325,12 +334,15 @@ export class Organizer {
         state.links,
       );
       this.store.update((s) => {
+        this.requireCurrentEvidence(s, [...current, ...context]);
         const valid = validateAnalysis(raw, current, context, s, mode);
         s.items.push(...valid.items);
         s.links.push(...valid.links);
         const x = s.sources.find((s) => s.id === sourceId)!;
         x.status = "ready";
         x.analyzedDigest = Bun.hash(x.text).toString();
+        x.analysisVersion = (x.analysisVersion || 0) + 1;
+        x.analyzedAt = now();
         x.error = undefined;
       });
     } catch (error) {
@@ -378,7 +390,8 @@ export class Organizer {
           .read()
           .links.some(
             (l) =>
-              (l.from === sourceId || l.to === sourceId) &&
+              (endpointSource(this.store.read(), l.from)?.id === sourceId ||
+                endpointSource(this.store.read(), l.to)?.id === sourceId) &&
               l.status === "confirmed",
           ))
     )
@@ -433,9 +446,16 @@ export class Organizer {
           state.links,
         );
         this.store.update((s) => {
+          this.requireCurrentEvidence(s, [...current, ...context]);
           const valid = validateAnalysis(raw, current, context, s, "organize");
           s.items.push(...valid.items);
           s.links.push(...valid.links);
+          for (const snapshot of current) {
+            const source = s.sources.find(source => source.id === snapshot.id)!;
+            source.analysisVersion = (source.analysisVersion || 0) + 1;
+            source.analyzedAt = now();
+            source.analyzedDigest = Bun.hash(source.text).toString();
+          }
           const t = s.threads.find((t) => t.id === threadId)!;
           t.busy = false;
           t.error = undefined;
@@ -471,6 +491,7 @@ export class Organizer {
         title: patch.title!.trim(),
         description: patch.description?.trim() || "",
         sourceId: source?.id,
+        sourceVersion: source ? source.sourceVersion || 1 : undefined,
         quote: patch.quote || "",
         status: "confirmed",
         lane: patch.lane || "Later",
@@ -563,11 +584,12 @@ export class Organizer {
         )
           throw new InputError("Finish reflection before approving work.");
       }
+      const citedSource = s.sources.find((x) => x.id === updated.sourceId);
       if (
         updated.status === "confirmed" &&
         updated.sourceId &&
         !evidenceExists(
-          s.sources.find((x) => x.id === updated.sourceId)?.text || "",
+          citedSource ? evidenceSource(citedSource, updated.sourceVersion).text : "",
           updated.quote,
         )
       )
@@ -629,15 +651,9 @@ export class Organizer {
       if (
         status === "confirmed" &&
         ((link.fromQuote &&
-          !evidenceExists(
-            s.sources.find((x) => x.id === link.from)?.text || "",
-            link.fromQuote,
-          )) ||
+          !endpointEvidence(s, link.from, link.fromQuote, link.fromVersion)) ||
           (link.toQuote &&
-            !evidenceExists(
-              s.sources.find((x) => x.id === link.to)?.text || "",
-              link.toQuote,
-            )))
+            !endpointEvidence(s, link.to, link.toQuote, link.toVersion)))
       )
         throw new InputError(
           "A source passage changed. Review a new connection from the corrected source.",

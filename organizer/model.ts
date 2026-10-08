@@ -38,13 +38,19 @@ export type Source = {
   error?: string;
   segments: Segment[];
   analyzedDigest?: string;
+  analysisVersion?: number;
+  analyzedAt?: string;
+  sourceVersion?: number;
+  versions?: { text: string; digest: string; segments: Segment[]; at: string; originalFile?: string; version: number }[];
 };
 export type Item = {
   id: string;
   kind: Kind | "context";
+  proposalKind?: Kind | "context";
   title: string;
   description: string;
   sourceId?: string;
+  sourceVersion?: number;
   quote: string;
   status: "suggested" | "confirmed" | "dismissed";
   lane: Lane;
@@ -64,6 +70,8 @@ export type Connection = {
   reason: string;
   fromQuote: string;
   toQuote: string;
+  fromVersion?: number;
+  toVersion?: number;
   status: "suggested" | "confirmed" | "irrelevant";
   comments: { text: string; at: string }[];
 };
