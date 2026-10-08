@@ -4,6 +4,7 @@ import {
   id,
   now,
   evidenceExists,
+  passageStart,
   findRelated,
   kinds,
   type Source,
@@ -13,7 +14,7 @@ import {
 import { validateAnalysis, type Providers } from "./providers";
 import { knowledgeFields } from "./knowledge";
 import { directionFields } from "./direction";
-import { eligibleItems, type Memory } from "./memory";
+import { eligibleItems, eligibleSources, type Memory } from "./memory";
 import { endpointEvidence, endpointSource, evidenceSource } from "./evidence";
 import { knownSourceDate, markdownIdentity, markdownTitle } from "./markdown";
 
@@ -85,8 +86,9 @@ export class Organizer {
   private requireCurrentEvidence(state: Workspace, sources: Source[]) {
     if (sources.some(snapshot => {
       const current = state.sources.find(source => source.id === snapshot.id);
-      return !current || current.text !== snapshot.text ||
-        JSON.stringify(current.segments) !== JSON.stringify(snapshot.segments);
+      return !current || (snapshot.contextDigest
+        ? snapshot.contextDigest !== Bun.hash(JSON.stringify([current.text,current.segments])).toString()
+        : current.text !== snapshot.text || JSON.stringify(current.segments) !== JSON.stringify(snapshot.segments));
     }))
       throw new InputError("A source changed during analysis. Retry to use its corrected evidence.");
   }
@@ -382,7 +384,8 @@ export class Organizer {
       );
       this.store.update((s) => {
         this.requireCurrentEvidence(s, [...current, ...context]);
-        const valid = validateAnalysis(raw, current, context, s, mode);
+        const eligible = eligibleSources(s);
+        const valid = validateAnalysis(raw, current, context.map(source=>eligible.find(s=>s.id===source.id) || source), s, mode);
         s.items.push(...valid.items);
         s.links.push(...valid.links);
         const x = s.sources.find((s) => s.id === sourceId)!;
@@ -496,7 +499,8 @@ export class Organizer {
         );
         this.store.update((s) => {
           this.requireCurrentEvidence(s, [...current, ...context]);
-          const valid = validateAnalysis(raw, current, context, s, "organize");
+          const eligible = eligibleSources(s);
+          const valid = validateAnalysis(raw, current, context.map(source=>eligible.find(s=>s.id===source.id) || source), s, "organize");
           s.items.push(...valid.items);
           s.links.push(...valid.links);
           for (const snapshot of current) {
@@ -525,6 +529,7 @@ export class Organizer {
     if (!patch.title?.trim() || !kinds.includes(patch.kind as any))
       throw new InputError("Choose a category and a concrete English title.");
     const source = patch.sourceId ? this.source(patch.sourceId) : undefined;
+    if(patch.kind === "cue" && !source)throw new InputError("A recall cue needs an original journal passage.");
     if (source && !evidenceExists(source.text, patch.quote || ""))
       throw new InputError("Choose an original passage from this source.");
     if (
@@ -541,6 +546,7 @@ export class Organizer {
         description: patch.description?.trim() || "",
         sourceId: source?.id,
         sourceVersion: source ? source.sourceVersion || 1 : undefined,
+        start: source ? passageStart(source,patch.quote || "") : undefined,
         quote: patch.quote || "",
         status: "confirmed",
         lane: patch.lane || "Later",
@@ -691,10 +697,11 @@ export class Organizer {
     });
   }
   addLink(from: string, to: string, label: string) {
+    if(typeof from!=="string" || typeof to!=="string" || typeof label!=="string")throw new InputError("Choose saved thoughts and a relationship label.");
     return this.store.update((s) => {
       const exists = (x: string) =>
         s.sources.some((a) => a.id === x) ||
-        s.items.some((i) => i.id === x && i.status === "confirmed");
+        s.items.some((i) => i.id === x && i.status === "confirmed") || s.topics?.some(topic=>topic.id===x);
       if (from === to || !exists(from) || !exists(to) || !label.trim())
         throw new InputError(
           "Choose two different saved thoughts and describe the connection.",
@@ -708,6 +715,7 @@ export class Organizer {
         id: id(),
         from,
         to,
+        origin: "user" as const,
         label,
         reason: "Connected by you.",
         fromQuote: "",
@@ -743,6 +751,25 @@ export class Organizer {
       if (comment?.trim())
         link.comments.push({ text: comment.trim(), at: now() });
       return link;
+    });
+  }
+  editLink(linkId:string,patch:{status?:string;comment?:string;label?:string;reason?:string}){
+    const link=this.store.read().links.find(l=>l.id===linkId);
+    if(!link)throw new InputError("Connection not found.",404);
+    if(patch.label!==undefined && (typeof patch.label!=="string" || !patch.label.trim() || patch.label.length>300))throw new InputError("Describe the relationship in up to 300 characters.");
+    if(patch.reason!==undefined && (typeof patch.reason!=="string" || !patch.reason.trim() || patch.reason.length>20000))throw new InputError("Explain why this relationship matters.");
+    if(patch.comment!==undefined && typeof patch.comment!=="string")throw new InputError("Comments must be text.");
+    // Validate the entire proposed edit before saving its review decision.
+    const status=patch.status || link.status;
+    const reviewed=this.reviewLink(linkId,status,patch.comment);
+    return this.store.update(s=>{
+      const changed=s.links.find(l=>l.id===linkId)!;
+      if(patch.label!==undefined || patch.reason!==undefined || status!==link.status){
+        (changed.history ||= []).push({label:link.label,reason:link.reason,status:link.status,at:now()});
+        if(patch.label!==undefined)changed.label=patch.label.trim();
+        if(patch.reason!==undefined)changed.reason=patch.reason.trim();
+      }
+      return changed;
     });
   }
 }

@@ -9,6 +9,7 @@ export const kinds = [
   "goal",
   "achievement",
   "happy",
+  "cue",
 ] as const;
 export type Kind = (typeof kinds)[number];
 export type Lane = "Now" | "Next" | "Later";
@@ -47,6 +48,7 @@ export type Source = {
   analysisVersion?: number;
   analyzedAt?: string;
   sourceVersion?: number;
+  contextDigest?: string;
   versions?: { text: string; digest: string; segments: Segment[]; at: string; originalFile?: string; version: number }[];
 };
 export type Item = {
@@ -85,6 +87,8 @@ export type Item = {
   history: (Partial<Omit<Item, "history">> & { title: string; description: string; at: string })[];
 };
 export type Connection = {
+  origin?: "user" | "ai";
+  history?: {label:string;reason:string;status:string;at:string}[];
   id: string;
   from: string;
   to: string;
@@ -131,6 +135,7 @@ export const defaultPreferences = (): Preferences => ({
   sidebar: "shown",
 });
 export type Workspace = {
+  baseline?: {ready:boolean;markedAt?:string};
   topics?: Topic[];
   version: 1;
   sources: Source[];
