@@ -335,14 +335,26 @@ export function createApplication(
   }
   return { store, app, fetch: fetchRequest };
 }
-if (import.meta.main) {
-  const application = createApplication();
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: Number(process.env.PORT || 3011),
-    maxRequestBodySize: 55 * 1024 * 1024,
-    idleTimeout: 120,
-    fetch: application.fetch,
-  });
-  console.log(`Project Action is ready at ${server.url} · ${now()}`);
+export function startApplication(settings: {directory?:string;port?:number;providers?:Providers} = {}) {
+  const port=settings.port ?? Number(process.env.PORT || 3011);
+  if(!Number.isInteger(port) || port<0 || port>65535)throw new InputError("Choose a valid local port from 1 to 65535.");
+  let application: ReturnType<typeof createApplication> | undefined;
+  let server: ReturnType<typeof Bun.serve>;
+  // Bind before touching the database: a second start must not interrupt the first instance's jobs.
+  try{
+    server=Bun.serve({hostname:"127.0.0.1",port,maxRequestBodySize:450*1024*1024,idleTimeout:120,fetch:request=>application?application.fetch(request):new Response("Opening workspace",{status:503})});
+  }catch{
+    throw new InputError("The local address is already in use. Stop the existing application or choose another PORT before restarting.",409);
+  }
+  try{application=createApplication(settings.directory,settings.providers);}catch(error){server.stop(true);throw error;}
+  return {application,server};
+}
+if(import.meta.main){
+  try{
+    const running=startApplication();
+    console.log(`Project Action is ready at ${running.server.url} · ${now()}`);
+  }catch(error){
+    console.error(error instanceof InputError ? error.message : "Could not open the local workspace. Check its storage and restart.");
+    process.exitCode=1;
+  }
 }

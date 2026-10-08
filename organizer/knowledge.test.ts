@@ -66,3 +66,13 @@ test("semantic recall considers more than eight sources and excludes a hidden ex
  expect(state.links[0].toQuote).toBe("Watering plants daily improved the tomato harvest.");
  expect((await api(app,"context?query=watering")).body.coverage.method).toBe("semantic memory");
 });
+test("example reuse exclusions respect original whitespace and do not leak through a learning quoting the same passage",async()=>{
+ const app=setup();const upload=new FormData();upload.set("mode","historical");upload.append("files",new File(["The private\norchard picnic.\nWatering daily helped."],"private.txt"));
+ const source=(await (await app.fetch(new Request("http://127.0.0.1:3011/api/upload",{method:"POST",body:upload}))).json() as any).sources[0];await app.app.idle();
+ const example=(await api(app,"items","POST",{kind:"example",title:"Private picnic",sourceId:source.id,quote:"The private orchard picnic."})).body;
+ await api(app,"items","POST",{kind:"learning",title:"Picnic memory",sourceId:source.id,quote:"The private orchard picnic."});
+ await api(app,`items/${example.id}`,"PATCH",{hidden:true});
+ const context=(await api(app,"context?query=orchard%20picnic%20watering")).body;
+ expect(context.items).toHaveLength(0);
+ expect(JSON.stringify(context).replace(/\\n/g," ")).not.toContain("The private orchard picnic.");
+});
