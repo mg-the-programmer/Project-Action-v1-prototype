@@ -803,6 +803,7 @@
 .oa-topic-picker legend { color: var(--soft); font-size: 12px; padding: 0 5px; }
 .oa-topic-picker .oa-check { margin: 8px 0; }
 .oa-clip { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 18px; }
+.oa-answer { border-top: 1px solid var(--line); padding-top: 24px; }
 .oa-settings > div {
   padding: 25px 0;
   border-bottom: 1px solid var(--line);

@@ -13,6 +13,7 @@ import { LegacyDashboard } from "./App";
 import { WorkspaceBackup } from "./WorkspaceBackup";
 import { MemoryRecreations } from "./MemoryRecreations";
 import { SourceEvidence } from "./SourceEvidence";
+import { AskMemory } from "./AskMemory";
 import "./Organizer.css";
 
 const labels: Record<string, string> = {
@@ -2113,7 +2114,7 @@ export default function Organizer() {
       Morning: morning,
       Persona: () => persona(),
       Direction: () => persona(true),
-      Ask: () => <>{heading("Ask about your thoughts.", "Personalized answers are not connected yet.")}{empty("Your saved sources remain available.", "Use Insights to search existing knowledge, or browse your journals and notes.", <button onClick={() => go("Insights")}>Open search & Insights</button>)}</>,
+      Ask: () => <>{heading("Ask about your thoughts.", "Answers draw on relevant eligible memories, with their original context.")}<AskMemory revision={state.revision} open={(citation) => { const item = state.items.find((entry) => entry.id === (citation.itemId || citation.id)); if (citation.sourceId) go("Library", citation.sourceId, captureThread, item?.sourceVersion); else if (item) setModal(item); }} /></>,
       Settings: settings,
     } as Record<string, () => React.ReactNode>
   )[view];
