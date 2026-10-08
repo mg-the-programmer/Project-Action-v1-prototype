@@ -92,6 +92,13 @@ export class Organizer {
     }))
       throw new InputError("A source changed during analysis. Retry to use its corrected evidence.");
   }
+  private async reflectionContext(state: Workspace, current: Source[]) {
+    const related = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
+    const prompted = eligibleSources(this.store.read()).filter(source =>
+      current.some(entry => entry.promptedBy === source.id) &&
+      !current.some(entry => entry.id === source.id));
+    return [...prompted, ...related.filter(source => !prompted.some(prompt => prompt.id === source.id))];
+  }
   createThread(title = "New reflection") {
     const thread = {
       id: id(),
@@ -108,12 +115,13 @@ export class Organizer {
     threadId?: string,
     title?: string,
     text?: string,
+    promptedBy?: string,
   ) {
-    const work = this.uploads.then(() => this.saveUpload(files, mode, threadId, title, text));
+    const work = this.uploads.then(() => this.saveUpload(files, mode, threadId, title, text, promptedBy));
     this.uploads = work.catch(() => {});
     return work;
   }
-  private async saveUpload(files: File[], mode: string, threadId?: string, title?: string, text?: string) {
+  private async saveUpload(files: File[], mode: string, threadId?: string, title?: string, text?: string, promptedBy?: string) {
     if (!["historical", "current"].includes(mode))
       throw new InputError("Choose historical import or current journal.");
     if (files.length > 30)
@@ -128,6 +136,13 @@ export class Organizer {
           ))
     )
       throw new InputError("Open a reflection before adding its journals.");
+    if (promptedBy) {
+      const prompt = this.source(promptedBy);
+      const promptThread = this.store.read().threads.find(thread => thread.id === prompt.threadId);
+      if (mode !== "current" ||
+        (prompt.origin === "current" && prompt.threadId !== threadId && promptThread?.status !== "finished"))
+        throw new InputError("Choose a source in this reflection or an earlier saved memory to prompt the follow-up.");
+    }
     if (!files.length && !text?.trim())
       throw new InputError("Choose files or add journal text.");
     const batch =
@@ -239,6 +254,7 @@ export class Organizer {
         ...identity,
         batchId: batch?.id,
         threadId: mode === "current" ? threadId : undefined,
+        promptedBy: promptedBy || undefined,
       };
       if (markdown !== undefined) {
         source.origin = "notion";
@@ -373,7 +389,7 @@ export class Organizer {
       const current = source.threadId
         ? state.sources.filter((s) => s.threadId === source.threadId && s.text)
         : [source];
-      const context = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
+      const context = await this.reflectionContext(state, current);
       const mode = source.origin === "current" ? "recall" : "organize";
       const raw = await this.providers.analyze(
         current,
@@ -489,7 +505,7 @@ export class Organizer {
       try {
         const state = this.store.read(),
           current = state.sources.filter((s) => s.threadId === threadId),
-          context = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
+          context = await this.reflectionContext(state, current);
         const raw = await this.providers.analyze(
           current,
           context,

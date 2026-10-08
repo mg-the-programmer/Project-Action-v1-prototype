@@ -63,6 +63,7 @@ export function createApplication(
             String(form.get("threadId") || ""),
             String(form.get("title") || ""),
             String(form.get("text") || ""),
+            String(form.get("promptedBy") || ""),
           ),
           201,
         );

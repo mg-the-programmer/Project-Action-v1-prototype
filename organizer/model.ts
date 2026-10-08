@@ -35,6 +35,7 @@ export type Source = {
   transcriptFile?: string;
   batchId?: string;
   threadId?: string;
+  promptedBy?: string;
   status:
     | "saved"
     | "transcribing"
