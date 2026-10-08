@@ -4,14 +4,17 @@ import { Organizer, InputError } from "./service";
 import { ConfiguredProviders } from "./providers";
 import type { Providers } from "./providers";
 import { now } from "./model";
+import { Images, ConfiguredImages, type ImageProvider } from "./images";
 
 const root = resolve(import.meta.dir, "..");
 export function createApplication(
   directory = join(root, ".local", "organizer"),
   providers: Providers = new ConfiguredProviders(),
+  options: { images?: ImageProvider } = {},
 ) {
   const store = new Store(directory),
     app = new Organizer(store, providers);
+  const images = new Images(store, app, options.images || new ConfiguredImages());
   const json = (value: unknown, status = 200) =>
     Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
   async function fetchRequest(request: Request): Promise<Response> {
@@ -34,6 +37,7 @@ export function createApplication(
             transcription:
               !!process.env.OPENAI_API_KEY || !!process.env.ELEVENLABS_API_KEY,
             notion: false,
+            images: images.provider.configured,
             storage: "this-computer",
           },
         });
@@ -57,6 +61,13 @@ export function createApplication(
           201,
         );
       }
+      const momentMatch = path.match(/^\/api\/moments\/([\w-]+)\/recreate$/);
+      if(momentMatch && request.method === "POST") {
+        const body = await request.json();
+        return json(images.generate(momentMatch[1], body.scenario), 202);
+      }
+      const imageMatch = path.match(/^\/api\/recreations\/([\w-]+)\/image$/);
+      if(imageMatch && request.method === "GET") return images.image(imageMatch[1]);
       let match = path.match(/^\/api\/sources\/([\w-]+)(?:\/(retry|audio|original|transcript))?$/);
       if (match) {
         const source = app.source(match[1]);
