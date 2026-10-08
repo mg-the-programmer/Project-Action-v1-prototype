@@ -14,6 +14,7 @@ import { WorkspaceBackup } from "./WorkspaceBackup";
 import { MemoryRecreations } from "./MemoryRecreations";
 import { SourceEvidence } from "./SourceEvidence";
 import { AskMemory } from "./AskMemory";
+import { WorkspaceGraph } from "./WorkspaceGraph";
 import "./Organizer.css";
 
 const labels: Record<string, string> = {
@@ -86,8 +87,6 @@ export default function Organizer() {
   const [sourceModal, setSourceModal] = useState<Source | null>(null);
   const [readerVersion, setReaderVersion] = useState(Number(params.get("version")) || undefined);
   const [modalVersion, setModalVersion] = useState<number>();
-  const [graphZoom, setGraphZoom] = useState(1),
-    [graphType, setGraphType] = useState("all");
   const [captureThread, setCaptureThread] = useState(
     params.get("thread") || "",
   );
@@ -1578,202 +1577,18 @@ export default function Organizer() {
     );
   }
   function graph() {
-    const all = [
-      ...state!.sources.map((s) => ({
-        id: s.id,
-        title: s.title,
-        type: s.type,
-      })),
-      ...confirmed.map((i) => ({ id: i.id, title: i.title, type: i.kind })),
-    ];
-    const nodes = all.filter(
-      (n) => graphType === "all" || n.type === graphType,
-    );
-    const focus = selected;
-    const sourceEdges = confirmed
-      .filter((i) => i.sourceId)
-      .map((i) => ({
-        id: "source-" + i.id,
-        from: i.sourceId!,
-        to: i.id,
-        label: "From source",
-        status: "confirmed",
-      }));
-    const parentEdges = confirmed
-      .filter((i) => i.parentId)
-      .map((i) => ({
-        id: "parent-" + i.id,
-        from: i.parentId!,
-        to: i.id,
-        label: "Belongs to",
-        status: "confirmed",
-      }));
-    const relevant = [...state!.links, ...sourceEdges, ...parentEdges].filter(
-      (l) =>
-        l.status === "confirmed" &&
-        (!focus || l.from === focus || l.to === focus),
-    );
-    const included = focus
-      ? nodes.filter(
-          (n) =>
-            n.id === focus ||
-            relevant.some((l) => l.from === n.id || l.to === n.id),
-        )
-      : nodes;
-    const points = included.map((n, index) => ({
-      ...n,
-      x:
-        440 +
-        Math.cos((index / Math.max(included.length, 1)) * Math.PI * 2) *
-          Math.min(290, 100 + included.length * 15),
-      y:
-        260 +
-        Math.sin((index / Math.max(included.length, 1)) * Math.PI * 2) * 170,
-    }));
-    const edges = relevant;
-    return (
-      <>
-        {heading(
-          "See where your thoughts meet.",
-          "Confirmed connections and source references. Select a thought to focus its neighborhood.",
-        )}
-        <div className="oa-graph-tools">
-          <label>
-            Thought type
-            <select
-              value={graphType}
-              onChange={(e) => setGraphType(e.target.value)}
-            >
-              <option value="all">All types</option>
-              {["journal", "note", ...kinds].map((k) => (
-                <option key={k} value={k}>
-                  {labels[k] || k}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            onClick={() => setGraphZoom(Math.min(2, graphZoom + 0.2))}
-            aria-label="Zoom in"
-          >
-            ＋
-          </button>
-          <button
-            onClick={() => setGraphZoom(Math.max(0.5, graphZoom - 0.2))}
-            aria-label="Zoom out"
-          >
-            −
-          </button>
-          <button onClick={() => setSelected("")}>Show all</button>
-        </div>
-        <div className="oa-graph-scroll">
-          <svg
-            viewBox="0 0 880 520"
-            style={{ width: 880 * graphZoom, height: 520 * graphZoom }}
-            role="img"
-            aria-label="Your connected journals, notes and confirmed thoughts"
-          >
-            {edges.map((l) => {
-              const a = points.find((n) => n.id === l.from),
-                b = points.find((n) => n.id === l.to);
-              return a && b ? (
-                <line key={l.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y}>
-                  <title>{l.label}</title>
-                </line>
-              ) : null;
-            })}
-            {points.map((n) => (
-              <g
-                key={n.id}
-                role="button"
-                tabIndex={0}
-                aria-label={n.title}
-                onClick={() => setSelected(n.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") setSelected(n.id);
-                }}
-              >
-                <circle cx={n.x} cy={n.y} r={selected === n.id ? 9 : 6} />
-                <text x={n.x} y={n.y + 22} textAnchor="middle">
-                  {n.title.slice(0, 30)}
-                </text>
-              </g>
-            ))}
-          </svg>
-        </div>
-        {selected && (
-          <div className="oa-record">
-            <h3>{all.find((n) => n.id === selected)?.title}</h3>
-            <div className="oa-actions">
-              {sourceById(selected) ? (
-                <button onClick={() => go("Library", selected)}>
-                  Read journal or note
-                </button>
-              ) : (
-                <button
-                  onClick={() =>
-                    setModal(confirmed.find((i) => i.id === selected) || null)
-                  }
-                >
-                  Open thought
-                </button>
-              )}
-              <button onClick={() => setSelected("")}>Clear focus</button>
-            </div>
-          </div>
-        )}
-        <details>
-          <summary>Draw a connection</summary>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              void act(
-                () =>
-                  call("links", "POST", {
-                    from: f.get("from"),
-                    to: f.get("to"),
-                    label: f.get("label"),
-                  }),
-                "Connection saved.",
-              );
-            }}
-          >
-            <div className="oa-two-col">
-              <label>
-                From
-                <select name="from">
-                  {all.map((n) => (
-                    <option value={n.id} key={n.id}>
-                      {n.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                To
-                <select name="to">
-                  {all.map((n) => (
-                    <option value={n.id} key={n.id}>
-                      {n.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <label>
-              Relationship
-              <input
-                name="label"
-                required
-                placeholder="e.g. develops this idea"
-              />
-            </label>
-            <button disabled={busy}>Keep connection</button>
-          </form>
-        </details>
-      </>
-    );
+    return <>
+      {heading("See where your thoughts meet.", "Explore source evidence, membership and reviewed connections across your workspace.")}
+      <WorkspaceGraph state={state!} selected={selected} focus={(id) => go("Graph", id)} busy={busy} error={error} act={act} evidence={(id, version) => go("Library", id, captureThread, version)} open={(id) => {
+        const source = sourceById(id), item = confirmed.find((entry) => entry.id === id), topic = state!.topics?.find((entry) => entry.id === id);
+        if (source) go("Library", id);
+        else if (topic) go("Learnings", id);
+        else if (item?.kind === "project" || item?.kind === "idea") go("Work", id);
+        else if (item?.kind === "belief") go("Persona", id);
+        else if (item?.kind === "goal") go("Direction", id);
+        else if (item) setModal(item);
+      }} />
+    </>;
   }
   function achievements() {
     const rows = confirmed.filter((i) => i.kind === "achievement");

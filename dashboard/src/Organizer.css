@@ -815,6 +815,16 @@
 .oa-persona-node small { color: var(--soft); font-size: 11px; }
 .oa-root .oa-persona-node.selected { border-color: var(--accent); background: var(--accent-wash); }
 .oa-direction-sections > section { border-bottom: 1px solid var(--line); padding: 18px 0; }
+.oa-graph-canvas { margin-top: 20px; background: var(--wash); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.oa-graph-canvas svg { width: 100%; min-height: 360px; max-height: 620px; display: block; touch-action: none; user-select: none; cursor: grab; }
+.oa-graph-canvas svg:active { cursor: grabbing; }
+.oa-graph-canvas line { stroke: var(--accent); stroke-width: 1.8; }
+.oa-graph-canvas line.derived { stroke: var(--soft); stroke-width: .6; opacity: .55; }
+.oa-graph-canvas line.suggested { stroke-dasharray: 6 5; opacity: .65; }
+.oa-graph-canvas circle { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.oa-graph-canvas .selected circle { stroke: var(--ink); stroke-width: 3; }
+.oa-graph-canvas text { fill: var(--ink); font: 11px "Segoe UI", sans-serif; }
+.oa-graph-canvas g[role="button"] { cursor: move; }
 .oa-settings > div {
   padding: 25px 0;
   border-bottom: 1px solid var(--line);
