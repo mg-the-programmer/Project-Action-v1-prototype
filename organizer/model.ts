@@ -81,6 +81,7 @@ export type Batch = {
   createdAt: string;
   sourceIds: string[];
 };
+export type Recreation = { id: string; momentId: string; scenario: string; prompt: string; createdAt: string; status: "generating" | "ready" | "failed"; error?: string; file?: string; mimeType?: string };
 export const homeSections = ["attention", "work", "recent", "learnings"] as const;
 export type HomeSection = (typeof homeSections)[number];
 export type Preferences = {
@@ -108,7 +109,7 @@ export type Workspace = {
   batches: Batch[];
   preferences: Preferences;
   revision: number;
-  recreations?: import("./images").Recreation[];
+  recreations?: Recreation[];
 };
 export const emptyWorkspace = (): Workspace => ({
   version: 1,

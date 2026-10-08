@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import { id, now } from "./model";
+import { id, now, type Recreation } from "./model";
 import { InputError, type Organizer } from "./service";
 import type { Store } from "./store";
 
-export type Recreation = { id: string; momentId: string; scenario: string; prompt: string; createdAt: string; status: "generating" | "ready" | "failed"; error?: string; file?: string; mimeType?: string };
+export type { Recreation } from "./model";
 export interface ImageProvider {configured: boolean; generate(prompt: string): Promise<{bytes: Uint8Array; mimeType: string}>}
 export class ConfiguredImages implements ImageProvider {
   configured = !!process.env.OPENAI_IMAGE_MODEL && !!process.env.OPENAI_API_KEY;
