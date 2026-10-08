@@ -7,18 +7,20 @@ import { homeSections, now } from "./model";
 import { Images, ConfiguredImages, type ImageProvider } from "./images";
 import { completeBackup, restoreBackup } from "./backup";
 import { Knowledge } from "./knowledge";
+import { NotionSync, ConfiguredNotion, type NotionProvider } from "./notion";
 import { Memory, ConfiguredMemory, type MemoryProvider } from "./memory";
 
 const root = resolve(import.meta.dir, "..");
 export function createApplication(
   directory = join(root, ".local", "organizer"),
   providers: Providers = new ConfiguredProviders(),
-  options: { images?: ImageProvider; memory?: MemoryProvider } = {},
+  options: { images?: ImageProvider; memory?: MemoryProvider; notion?: NotionProvider } = {},
 ) {
   const store = new Store(directory),
     app = new Organizer(store, providers);
   const images = new Images(store, app, options.images || new ConfiguredImages());
   const knowledge = new Knowledge(store);
+  const notion = new NotionSync(store, app, options.notion || new ConfiguredNotion());
   const memory = new Memory(store, options.memory || (providers instanceof ConfiguredProviders ? new ConfiguredMemory() : {configured:false,rank:async()=>[]}));
   app.memory = memory;
   const json = (value: unknown, status = 200) =>
@@ -42,7 +44,7 @@ export function createApplication(
             ai: providers.configured,
             transcription:
               !!process.env.OPENAI_API_KEY || !!process.env.ELEVENLABS_API_KEY,
-            notion: false,
+            notion: notion.provider.configured,
             images: images.provider.configured,
             storage: "this-computer",
           },
@@ -50,6 +52,12 @@ export function createApplication(
       if (path === "/api/threads" && request.method === "POST") {
         const b = await request.json();
         return json(app.createThread(b.title), 201);
+      }
+      if (path === "/api/notion" && request.method === "GET") return json(notion.status());
+      if (path === "/api/notion" && request.method === "PATCH") return json(notion.select(await request.json()));
+      if (["/api/notion/sync", "/api/notion/open"].includes(path) && request.method === "POST") {
+        const result = notion.queue(path.endsWith("/open"));
+        return json(result, result.queued ? 202 : 200);
       }
       if (path === "/api/upload" && request.method === "POST") {
         const form = await request.formData();

@@ -8,7 +8,7 @@ On the first launch, import your historical library or create a journal. The rea
 
 ## Historical knowledge flow
 
-- Upload up to 30 files and 55 MB total per request, with a 50 MB per-file limit. Accepted files: `.txt`, `.md`, `.json`, `.m4a`, `.mp3`, `.mp4`, `.wav`, `.webm`, `.ogg`, `.flac`.
+- Upload up to 30 files and 50 MB total per selection. Accepted files: `.txt`, `.md`, `.json`, `.m4a`, `.mp3`, `.mp4`, `.wav`, `.webm`, `.ogg`, `.flac`.
 - Include `journal.m4a` alongside `journal.m4a.json` or `journal.json` to keep audio and its supplied transcript together. Transcript JSON accepts a `text` field and optional timestamped `segments`; standalone JSON also accepts `content`.
 - Originals are saved before provider analysis. Progress and failure reasons remain visible. Add a transcript from the journal reader or retry after resolving provider configuration.
 - Review larger thoughts instead of accepting every sentence as a task. AI titles and explanations are requested in English, while original passages remain in their original language.
@@ -40,6 +40,14 @@ The Bun server loads the existing root `.env`:
 - `ELEVENLABS_API_KEY`: authenticated Scribe v2 transcription when available.
 - Otherwise `OPENAI_API_KEY`, `OPENAI_BASE_URL`, optional `OPENAI_TRANSCRIPTION_MODEL` (default `whisper-1`): the provider's transcription endpoint. A compatible chat endpoint does not guarantee transcription support.
 - `SUPABASE_URL`, `SUPABASE_KEY`: optional import of existing knowledge.
+- `NOTION_API_KEY` or `NOTION_TOKEN`: a Notion integration with read access to explicitly selected pages, data sources or databases. Credentials remain separate from Codex connectors.
+- `NOTION_DATA_SOURCE_ID` and/or `NOTION_PUBLISHED_DATABASE_ID`: the published-ideas output destination. These identities are excluded from input, including directly selected pages beneath that destination.
+
+Selected Notion reads use REST API version `2025-09-03`. `GET/PATCH /api/notion` reads or updates the durable selection and `syncOnOpen` preference. `POST /api/notion/sync` requests a refresh; `POST /api/notion/open` honors the on-open preference. Busy state, last successful read, failures and import/update/unchanged/excluded counts remain inspectable. Query and nested-block pagination are followed. Unsupported blocks or incomplete results preserve the saved note and produce an actionable failure.
+
+Markdown exports reconcile with live pages through normalized Notion page identity. Changed note text retains previous original files and evidence versions without replacing local annotations or reviewed links. Source creation dates and import/sync dates remain distinct; a source date is not an inferred event date. Note text is edited in Notion, then reimported or synced.
+
+The selected-read API has substituted-transport integration coverage. A configured live read of an owner-selected fixture and rendered selection controls remain separate acceptance checks.
 
 No new credentials are exposed to the browser. Audio and selected journal context are sent to the configured providers when analysis is requested. Processing failures keep the source and provide retry/manual options. Jobs interrupted by a restart are marked for retry rather than silently discarded.
 
