@@ -258,7 +258,7 @@ export function validateAnalysis(
   const links: Connection[] = [];
   for (const r of Array.isArray(raw.links) ? raw.links : []) {
     const from = sourceMap.get(String(r.from)),
-      targetItem = state.items.find(item => item.id === r.to && item.status === "confirmed" && !item.hidden),
+      targetItem = state.items.find(item => item.id === r.to && item.status === "confirmed" && !item.hidden && (item.kind !== "example" || item.reuseEligible !== false)),
       targetSource = sourceMap.get(String(r.to)) ||
         (targetItem ? sourceMap.get(String(targetItem.sourceId)) : undefined),
       to = targetSource && targetItem ? evidenceSource(targetSource, targetItem.sourceVersion) : targetSource;

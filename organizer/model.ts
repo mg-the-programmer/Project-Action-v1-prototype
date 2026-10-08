@@ -47,6 +47,7 @@ export type Source = {
   analysisVersion?: number;
   analyzedAt?: string;
   sourceVersion?: number;
+  contextDigest?: string;
   versions?: { text: string; digest: string; segments: Segment[]; at: string; originalFile?: string; version: number }[];
 };
 export type Item = {

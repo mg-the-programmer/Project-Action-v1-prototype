@@ -12,6 +12,7 @@ import {
 } from "./model";
 import { validateAnalysis, type Providers } from "./providers";
 import { knowledgeFields } from "./knowledge";
+import { eligibleItems, eligibleSources, type Memory } from "./memory";
 import { endpointEvidence, endpointSource, evidenceSource } from "./evidence";
 import { knownSourceDate, markdownIdentity, markdownTitle } from "./markdown";
 
@@ -24,6 +25,7 @@ export class InputError extends Error {
   }
 }
 export class Organizer {
+  memory?: Memory;
   private jobs = new Set<string>();
   private pending: (() => Promise<void>)[] = [];
   private active = 0;
@@ -82,8 +84,9 @@ export class Organizer {
   private requireCurrentEvidence(state: Workspace, sources: Source[]) {
     if (sources.some(snapshot => {
       const current = state.sources.find(source => source.id === snapshot.id);
-      return !current || current.text !== snapshot.text ||
-        JSON.stringify(current.segments) !== JSON.stringify(snapshot.segments);
+      return !current || (snapshot.contextDigest
+        ? snapshot.contextDigest !== Bun.hash(JSON.stringify([current.text,current.segments])).toString()
+        : current.text !== snapshot.text || JSON.stringify(current.segments) !== JSON.stringify(snapshot.segments));
     }))
       throw new InputError("A source changed during analysis. Retry to use its corrected evidence.");
   }
@@ -368,18 +371,19 @@ export class Organizer {
       const current = source.threadId
         ? state.sources.filter((s) => s.threadId === source.threadId && s.text)
         : [source];
-      const context = findRelated(state, current);
+      const context = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
       const mode = source.origin === "current" ? "recall" : "organize";
       const raw = await this.providers.analyze(
         current,
         context,
-        state.items,
+        eligibleItems(state),
         mode,
         state.links,
       );
       this.store.update((s) => {
         this.requireCurrentEvidence(s, [...current, ...context]);
-        const valid = validateAnalysis(raw, current, context, s, mode);
+        const eligible = eligibleSources(s);
+        const valid = validateAnalysis(raw, current, context.map(source=>eligible.find(s=>s.id===source.id) || source), s, mode);
         s.items.push(...valid.items);
         s.links.push(...valid.links);
         const x = s.sources.find((s) => s.id === sourceId)!;
@@ -483,17 +487,18 @@ export class Organizer {
       try {
         const state = this.store.read(),
           current = state.sources.filter((s) => s.threadId === threadId),
-          context = findRelated(state, current);
+          context = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
         const raw = await this.providers.analyze(
           current,
           context,
-          state.items,
+          eligibleItems(state),
           "organize",
           state.links,
         );
         this.store.update((s) => {
           this.requireCurrentEvidence(s, [...current, ...context]);
-          const valid = validateAnalysis(raw, current, context, s, "organize");
+          const eligible = eligibleSources(s);
+          const valid = validateAnalysis(raw, current, context.map(source=>eligible.find(s=>s.id===source.id) || source), s, "organize");
           s.items.push(...valid.items);
           s.links.push(...valid.links);
           for (const snapshot of current) {
