@@ -794,6 +794,14 @@
 .oa-morning .oa-muted {
   margin-top: 25px;
 }
+.oa-recreations { text-align: left; border-top: 1px solid var(--line); padding-top: 22px; }
+.oa-recreations figure { margin: 18px 0; }
+.oa-recreations img { max-width: 100%; height: auto; border-radius: 6px; display: block; }
+.oa-recreations figcaption { margin-top: 10px; font-size: 12px; color: var(--soft); }
+.oa-recreations pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; }
+.oa-topic-picker { margin: 18px 0; border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
+.oa-topic-picker legend { color: var(--soft); font-size: 12px; padding: 0 5px; }
+.oa-topic-picker .oa-check { margin: 8px 0; }
 .oa-settings > div {
   padding: 25px 0;
   border-bottom: 1px solid var(--line);

@@ -14,6 +14,7 @@ import { validateAnalysis, type Providers } from "./providers";
 import { knowledgeFields } from "./knowledge";
 import { eligibleItems, type Memory } from "./memory";
 import { endpointEvidence, endpointSource, evidenceSource } from "./evidence";
+import { knownSourceDate, markdownIdentity, markdownTitle } from "./markdown";
 
 export class InputError extends Error {
   constructor(
@@ -190,7 +191,26 @@ export class Organizer {
       const digest = Buffer.from(
         await crypto.subtle.digest("SHA-256", bytes),
       ).toString("hex");
-      const prior = this.store.read().sources.find((s) => s.digest === digest);
+      const markdown = extension === ".md" ? new TextDecoder().decode(bytes) : undefined;
+      const identity = markdown !== undefined ? markdownIdentity(file.name, markdown, digest) : undefined;
+      const prior = this.store.read().sources.find((s) => identity?.notionPageId
+        ? s.notionPageId === identity.notionPageId
+        : s.digest === digest && (identity ? s.type === "note" && !s.notionPageId : s.type === "journal"));
+      if (prior && identity && prior.digest !== digest) {
+        if (this.jobs.has(prior.id)) throw new InputError("Wait for this note to finish processing before importing an updated version.");
+        const version = (prior.sourceVersion || 1) + 1;
+        const originalFile = `${prior.id}.v${version}.md`;
+        await Bun.write(join(this.store.directory, "originals", originalFile), bytes);
+        const updated = this.store.update((state) => {
+          const source = state.sources.find((s) => s.id === prior.id)!;
+          source.versions = [...(source.versions || []), { text: source.text, digest: source.digest, segments: source.segments, at: source.importedAt || source.createdAt, originalFile: source.originalFile, version: source.sourceVersion || 1 }];
+          Object.assign(source, identity, { recordedAt: identity.recordedAt || source.recordedAt, text: markdown!, digest, sourceVersion: version, originalFile, title: markdownTitle(file.name, markdown!), fileName: file.name, importedAt: now(), status: "saved", error: undefined, analyzedDigest: undefined });
+          return source;
+        });
+        result.sources.push(updated);
+        if (batch) batch.sourceIds.push(updated.id);
+        continue;
+      }
       if (prior) {
         result.duplicates++;
         result.sources.push(prior);
@@ -211,9 +231,16 @@ export class Organizer {
         segments: [],
         status: "saved",
         fileName: file.name,
+        sourceVersion: 1,
+        importedAt: now(),
+        ...identity,
         batchId: batch?.id,
         threadId: mode === "current" ? threadId : undefined,
       };
+      if (markdown !== undefined) {
+        source.origin = "notion";
+        source.title = markdownTitle(file.name, markdown);
+      }
       if (audio) {
         source.audioFile = source.id + extension;
         source.audioType = file.type || "application/octet-stream";
@@ -231,6 +258,7 @@ export class Organizer {
           try {
             const original = await companion.text();
             const p = /\.json$/i.test(companion.name) ? JSON.parse(original) : { text: original };
+            source.recordedAt = knownSourceDate(p.recorded_at || p.recordedAt || p.created_time);
             source.text = typeof p.text === "string" ? p.text : typeof p.content === "string" ? p.content : "";
             source.segments = Array.isArray(p.segments)
               ? p.segments
@@ -266,6 +294,7 @@ export class Organizer {
         if (extension === ".json") {
           try {
             const parsed = JSON.parse(original);
+            source.recordedAt = knownSourceDate(parsed.recorded_at || parsed.recordedAt || parsed.created_time);
             source.text =
               typeof parsed.text === "string"
                 ? parsed.text
@@ -391,6 +420,8 @@ export class Organizer {
   }
   editSource(sourceId: string, patch: { title?: string; text?: string }) {
     const source = this.source(sourceId);
+    if (source.origin === "notion" && patch.text !== undefined && patch.text !== source.text)
+      throw new InputError("Notion owns this note's text. Edit it in Notion and import or sync its updated version; local annotations remain attached.");
     if (this.jobs.has(sourceId))
       throw new InputError(
         "Wait for processing to finish before editing the transcript.",
@@ -516,10 +547,15 @@ export class Organizer {
         done: false,
         hidden: false,
         topic: patch.topic || "",
+        currentState: patch.currentState,
+        outcome: patch.outcome,
+        motivation: patch.motivation,
+        nextTaskId: patch.nextTaskId || undefined,
         createdAt: now(),
         history: [],
       };
       this.validParent(item, s);
+      this.validWork(item, s);
       knowledgeFields(item, patch, s);
       if(item.kind === "example" && item.sourceId){
         const prior=s.items.find(i=>i.kind==="example" && i.sourceId===item.sourceId && i.quote===item.quote && i.status==="confirmed");
@@ -562,6 +598,18 @@ export class Organizer {
       parentId = state.items.find((i) => i.id === parentId)?.parentId;
     }
   }
+  private validWork(item: Item, state: Workspace) {
+    if (!["Now", "Next", "Later"].includes(item.lane) ||
+      typeof item.done !== "boolean" || typeof item.hidden !== "boolean")
+      throw new InputError("Choose a valid focus lane and task state.");
+    for (const key of ["currentState", "outcome", "motivation"] as const)
+      if (item[key] !== undefined && typeof item[key] !== "string")
+        throw new InputError("Project progress and motivation must be text.");
+    if (item.nextTaskId &&
+      (!["project", "idea"].includes(item.kind) ||
+        !state.items.some(task => task.id === item.nextTaskId && task.kind === "task" && task.status === "confirmed" && task.parentId === item.id && !task.done)))
+      throw new InputError("Choose an unfinished task belonging to this project or idea.");
+  }
   editItem(itemId: string, patch: Partial<Item>) {
     return this.store.update((s) => {
       const item = s.items.find((i) => i.id === itemId);
@@ -578,6 +626,10 @@ export class Organizer {
         "done",
         "hidden",
         "topic",
+        "currentState",
+        "outcome",
+        "motivation",
+        "nextTaskId",
       ] as const)
         if (patch[key] !== undefined) (updated as any)[key] = patch[key];
       if (
@@ -588,11 +640,11 @@ export class Organizer {
       )
         throw new InputError("Invalid item details.");
       if (
-        !["project", "idea"].includes(updated.kind) &&
+        (!["project", "idea"].includes(updated.kind) || updated.status !== "confirmed") &&
         s.items.some((i) => i.parentId === item.id && i.status === "confirmed")
       )
         throw new InputError(
-          "Move this project’s child items before changing its category.",
+          "Move this project’s child items before changing its category or review state.",
         );
       if (updated.status === "confirmed") {
         if (updated.kind === "context")
@@ -607,6 +659,7 @@ export class Organizer {
         )
           throw new InputError("Finish reflection before approving work.");
       }
+      this.validWork(updated, s);
       const citedSource = s.sources.find((x) => x.id === updated.sourceId);
       if (
         updated.status === "confirmed" &&
@@ -619,15 +672,17 @@ export class Organizer {
         throw new InputError(
           "The source transcript changed. Save a new thought from its corrected passage.",
         );
-      if (
-        item.status === "confirmed" &&
-        (updated.title !== item.title ||
-          updated.description !== item.description)
-      )
+      if (item.status === "confirmed" && JSON.stringify(updated) !== JSON.stringify(item)) {
+        const { history, ...previous } = item;
         updated.history = [
-          ...item.history,
-          { title: item.title, description: item.description, at: now() },
+          ...history,
+          { ...previous, at: now() },
         ];
+      }
+      for (const parent of s.items)
+        if (parent.nextTaskId === item.id &&
+          (updated.parentId !== parent.id || updated.kind !== "task" || updated.status !== "confirmed" || updated.done))
+          parent.nextTaskId = undefined;
       Object.assign(item, updated);
       return item;
     });

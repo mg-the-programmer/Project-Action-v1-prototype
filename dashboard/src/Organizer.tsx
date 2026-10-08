@@ -10,6 +10,8 @@ import {
 } from "./organizer-api";
 import { defaultPreferences, homeSections, kinds, passageStart, type HomeSection, type Preferences } from "../../organizer/model";
 import { LegacyDashboard } from "./App";
+import { WorkspaceBackup } from "./WorkspaceBackup";
+import { MemoryRecreations } from "./MemoryRecreations";
 import "./Organizer.css";
 
 const labels: Record<string, string> = {
@@ -1078,6 +1080,8 @@ export default function Organizer() {
         </span>
         <h3>{i.title}</h3>
         <p>{i.description}</p>
+        {i.kind === "example" && <><p><strong>Experience:</strong> {i.event || "No additional event details saved."}</p>{i.meaning && <p><strong>Meaning:</strong> {i.meaning}</p>}{i.lesson && <p><strong>Lesson:</strong> {i.lesson}</p>}<p className="oa-muted">Event date: {i.eventDate || "unknown"} · Saved {date(i.createdAt)} · {i.reuseEligible === false ? "Excluded from assistance" : "Eligible for relevant assistance"}</p></>}
+        {!!i.topicIds?.length && <p className="oa-muted">Topics: {i.topicIds.map((id) => state!.topics?.find((topic) => topic.id === id)?.title).filter(Boolean).join(" · ")}</p>}
         <div className="oa-actions">
           {sourceButton(i.sourceId)}
           <button className="oa-text" onClick={() => setModal(i)}>
@@ -1461,107 +1465,49 @@ export default function Organizer() {
     );
   }
   function learnings() {
-    const topics = [
-      ...new Set(
-        confirmed
-          .filter((i) => ["learning", "example"].includes(i.kind))
-          .flatMap((i) =>
-            i.topic
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean),
-          ),
-      ),
-    ];
-    const topic = selected;
-    const rows = confirmed.filter(
-      (i) =>
-        ["learning", "example"].includes(i.kind) &&
-        (!topic ||
-          i.topic
-            .split(",")
-            .map((t) => t.trim())
-            .includes(topic)) &&
-        (i.title + " " + i.description)
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-    );
-    return (
-      <>
-        {heading(
-          topic || "Learnings, with examples from your life.",
-          "A takeaway is easier to return to when you keep the experience behind it.",
-          <button
-            onClick={() => {
-              manual("learning");
-            }}
-          >
-            ＋ Add learning or example
-          </button>,
-        )}
-        <div className="oa-tabs">
-          <button
-            className={!topic ? "selected" : ""}
-            onClick={() => setSelected("")}
-          >
-            All topics
-          </button>
-          {topics.map((t) => (
-            <button
-              className={topic === t ? "selected" : ""}
-              key={t}
-              onClick={() => setSelected(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-        <label>
-          Find a learning or example
-          <input value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-        <div className="oa-two-col">
-          <section>
-            <h2>My learnings</h2>
-            {rows.filter((i) => i.kind === "learning").map(itemCard)}
-            {!rows.some((i) => i.kind === "learning") && (
-              <p className="oa-muted">
-                Add a takeaway in your own words, or review one from a journal.
-              </p>
-            )}
-          </section>
-          <section>
-            <h2>My examples</h2>
-            {rows.filter((i) => i.kind === "example").map(itemCard)}
-            {!rows.some((i) => i.kind === "example") && (
-              <p className="oa-muted">
-                Save a real experience that makes this topic meaningful to you.
-              </p>
-            )}
-          </section>
-        </div>
-        <details>
-          <summary>Hidden examples</summary>
-          {state!.items
-            .filter((i) => i.kind === "example" && i.hidden)
-            .map((i) => (
-              <div className="oa-source-row" key={i.id}>
-                {i.title}
-                <button
-                  onClick={() =>
-                    void act(
-                      () => call(`items/${i.id}`, "PATCH", { hidden: false }),
-                      "Example restored.",
-                    )
-                  }
-                >
-                  Restore
-                </button>
-              </div>
-            ))}
-        </details>
-      </>
-    );
+    const topics = state!.topics || [];
+    const topic = topics.find((entry) => entry.id === selected);
+    const examplesOnly = view === "Examples";
+    const rows = confirmed.filter((item) => (examplesOnly ? item.kind === "example" : ["learning", "example"].includes(item.kind)) &&
+      (!topic || item.topicIds?.includes(topic.id)) &&
+      (item.title + " " + item.description + " " + (item.event || "")).toLowerCase().includes(query.toLowerCase()));
+    function topicForm(existing?: (typeof topics)[number]) {
+      return <form onSubmit={async (event) => {
+        event.preventDefault(); const form = event.currentTarget; const fields = new FormData(form);
+        const ok = await act(() => call(existing ? `topics/${existing.id}` : "topics", existing ? "PATCH" : "POST", { title: fields.get("title"), description: fields.get("description") }), "Learning topic saved.");
+        if (ok && !existing) form.reset();
+      }}>
+        <label>Topic title<input key={(existing?.id || "new") + "title"} name="title" defaultValue={existing?.title} required maxLength={300} /></label>
+        <label>What belongs here<textarea key={(existing?.id || "new") + "description"} name="description" defaultValue={existing?.description} rows={2} /></label>
+        {error && <p role="alert" className="oa-error">{error}</p>}<button disabled={busy}>{existing ? "Save topic" : "Create topic"}</button>
+      </form>;
+    }
+    return <>
+      {heading(topic?.title || (examplesOnly ? "Experiences worth keeping." : "Learnings, with examples from your life."),
+        topic?.description || "Keep your takeaways beside real experiences. One example can belong to several topics.",
+        <button onClick={() => { manual(examplesOnly ? "example" : "learning"); if (topic) setModal({ kind: examplesOnly ? "example" : "learning", title: "", description: "", topicIds: [topic.id], reuseEligible: true, lane: "Later" }); }}>＋ Add {examplesOnly ? "example" : "learning"}</button>)}
+      <div className="oa-tabs"><button className={!topic ? "selected" : ""} onClick={() => go(view)}>All topics</button>
+        {topics.map((entry) => <button className={topic?.id === entry.id ? "selected" : ""} key={entry.id} onClick={() => go(view, entry.id)}>{entry.title}</button>)}
+      </div>
+      <details><summary>{topic ? "Edit this topic" : "Create a learning topic"}</summary>{topicForm(topic)}</details>
+      {topic && <details><summary>Create another topic</summary>{topicForm()}</details>}
+      <label>Find {examplesOnly ? "an example" : "a learning or example"}<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <div className={examplesOnly ? "" : "oa-two-col"}>
+        {!examplesOnly && <section><div className="oa-section-heading"><h2>My learnings</h2><button className="oa-text" onClick={() => setModal({ kind: "learning", title: "", description: "", topicIds: topic ? [topic.id] : [], lane: "Later" })}>＋ Add takeaway</button></div>
+          {rows.filter((item) => item.kind === "learning").map(itemCard)}
+          {!rows.some((item) => item.kind === "learning") && <p className="oa-muted">Add a takeaway in your own words, or review one from a journal.</p>}
+        </section>}
+        <section><div className="oa-section-heading"><h2>My examples</h2><button className="oa-text" onClick={() => setModal({ kind: "example", title: "", description: "", topicIds: topic ? [topic.id] : [], reuseEligible: true, lane: "Later" })}>＋ Add real experience</button></div>
+          {rows.filter((item) => item.kind === "example").map(itemCard)}
+          {!rows.some((item) => item.kind === "example") && <p className="oa-muted">Save a real experience that makes this topic meaningful to you.</p>}
+        </section>
+      </div>
+      <details><summary>Hidden examples · {state!.items.filter((item) => item.kind === "example" && item.hidden).length}</summary>
+        {state!.items.filter((item) => item.kind === "example" && item.hidden).map((item) => <div className="oa-source-row" key={item.id}><span>{item.title}<small>Hidden from assistance and collections</small></span>
+          <button disabled={busy} onClick={() => void act(() => call(`items/${item.id}`, "PATCH", { hidden: false }), "Example restored. Its separate assistance preference is retained.")}>Restore</button>
+        </div>)}
+      </details>
+    </>;
   }
   function buddy() {
     const links = state!.links.filter((l) => l.status !== "irrelevant");
@@ -1861,21 +1807,25 @@ export default function Organizer() {
         )}
         {moment ? (
           <article className="oa-morning">
+            <label>Happy memory<select value={moment.id} onChange={(event) => go("Morning", event.target.value)}>{rows.map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select></label>
             <span className="oa-morning-sun">☀</span>
             <h2>{moment.title}</h2>
             <blockquote>{moment.quote || moment.description}</blockquote>
             {moment.description && <p>{moment.description}</p>}
             {sourceById(moment.sourceId)?.audioFile && (
+              <>
+              <p className="oa-muted">Recall playback with preceding context. Open the source for the complete recording.</p>
               <audio
                 controls
                 src={audio(sourceById(moment.sourceId)!, moment.start)}
               />
+              </>
             )}
             <div className="oa-actions">
               {sourceButton(moment.sourceId, "Return to the whole journal")}
               <button
                 onClick={() =>
-                  setSelected(
+                  go("Morning",
                     rows[
                       (rows.findIndex((r) => r.id === moment.id) + 1) %
                         rows.length
@@ -1893,6 +1843,7 @@ export default function Organizer() {
               Your original words are kept. No imagined scene is presented as a
               photograph of your life.
             </p>
+            <MemoryRecreations key={moment.id} moment={moment} records={(state!.recreations || []).filter((record) => record.momentId === moment.id)} configured={state!.configuration.images} refreshed={refresh} />
           </article>
         ) : (
           empty(
@@ -1964,6 +1915,9 @@ export default function Organizer() {
             </p>
           </div>
           <div>
+            <h2>Memory recreations</h2><span className="oa-badge">{state!.configuration.images ? "Image provider available" : "Needs configuration"}</span><p>Happy mornings can create optional AI illustrations from a scene you review. Your original memories remain independently available.</p><button onClick={() => go("Morning")}>Open Happy mornings</button>
+          </div>
+          <div>
             <h2>Notion notes</h2>
             <span className="oa-badge">
               Markdown import available · live sync not connected
@@ -1975,17 +1929,7 @@ export default function Organizer() {
             </p>
             <button onClick={() => go("Batch")}>Import notes</button>
           </div>
-          <div>
-            <h2>Workspace backup</h2>
-            <p>
-              Saved locally in the project’s private data folder, including
-              original audio. Export the organization data below; copy the
-              complete private data folder when making a full backup.
-            </p>
-            <a className="oa-button" href="/api/export" download>
-              Export workspace data
-            </a>
-          </div>
+          <WorkspaceBackup state={state!} refreshed={refresh} />
         </div>
       </>
     );
@@ -2020,7 +1964,8 @@ export default function Organizer() {
                 title: String(f.get("title")),
                 description: String(f.get("description")),
                 kind: String(f.get("kind")),
-                topic: String(f.get("topic")),
+                ...(["learning", "example"].includes(String(f.get("kind"))) ? { topicIds: f.getAll("topicIds").map(String) } : {}),
+                ...(String(f.get("kind")) === "example" ? { event: String(f.get("event") || ""), meaning: String(f.get("meaning") || ""), lesson: String(f.get("lesson") || ""), eventDate: String(f.get("eventDate") || ""), reuseEligible: f.has("reuseEligible") } : {}),
                 parentId: String(f.get("parentId") || ""),
                 lane: String(f.get("lane")),
                 status: "confirmed",
@@ -2048,6 +1993,7 @@ export default function Organizer() {
               Category
               <select
                 name="kind"
+                onChange={(event) => setModal({ ...modal, kind: event.target.value as Kind })}
                 defaultValue={
                   modal.kind === "context" ? "question" : modal.kind
                 }
@@ -2076,10 +2022,8 @@ export default function Organizer() {
                 rows={3}
               />
             </label>
-            <label>
-              Learning topics (separate with commas)
-              <input name="topic" defaultValue={modal.topic} />
-            </label>
+            {["learning", "example"].includes(modal.kind || "") && <fieldset className="oa-topic-picker"><legend>Learning topics</legend>{(state!.topics || []).map((topic) => <label className="oa-check" key={topic.id}><input type="checkbox" name="topicIds" value={topic.id} defaultChecked={modal.topicIds?.includes(topic.id)} />{topic.title}</label>)}{!state!.topics?.length && <p className="oa-muted">Create a topic in Learnings when you want to group this thought.</p>}</fieldset>}
+            {modal.kind === "example" && <><label>What happened<textarea name="event" defaultValue={modal.event} rows={3} /></label><label>Why it mattered<textarea name="meaning" defaultValue={modal.meaning} rows={2} /></label><label>Lesson from this experience<textarea name="lesson" defaultValue={modal.lesson} rows={2} /></label><label>Actual event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label><label className="oa-check"><input type="checkbox" name="reuseEligible" defaultChecked={modal.reuseEligible !== false} />Allow this example in relevant assistance</label></>}
             <label>
               Project or idea this belongs to
               <select name="parentId" defaultValue={modal.parentId || ""}>
