@@ -12,6 +12,9 @@ import { defaultPreferences, homeSections, kinds, passageStart, type HomeSection
 import { LegacyDashboard } from "./App";
 import { WorkspaceBackup } from "./WorkspaceBackup";
 import { MemoryRecreations } from "./MemoryRecreations";
+import { SourceEvidence } from "./SourceEvidence";
+import { AskMemory } from "./AskMemory";
+import { WorkspaceGraph } from "./WorkspaceGraph";
 import "./Organizer.css";
 
 const labels: Record<string, string> = {
@@ -25,6 +28,7 @@ const labels: Record<string, string> = {
   goal: "Direction",
   achievement: "Achievements",
   happy: "Happy moments",
+  cue: "Recall cues",
   context: "Needs context",
 };
 const navigation = [
@@ -81,8 +85,8 @@ export default function Organizer() {
     [modal, setModal] = useState<Partial<Item> | null>(null),
     [ignore, setIgnore] = useState<Connection | null>(null);
   const [sourceModal, setSourceModal] = useState<Source | null>(null);
-  const [graphZoom, setGraphZoom] = useState(1),
-    [graphType, setGraphType] = useState("all");
+  const [readerVersion, setReaderVersion] = useState(Number(params.get("version")) || undefined);
+  const [modalVersion, setModalVersion] = useState<number>();
   const [captureThread, setCaptureThread] = useState(
     params.get("thread") || "",
   );
@@ -141,6 +145,7 @@ export default function Organizer() {
       const p = new URLSearchParams(location.search);
       setView(p.get("view") || "Home");
       setSelected(p.get("id") || "");
+      setReaderVersion(Number(p.get("version")) || undefined);
       setCaptureThread(p.get("thread") || "");
       if (p.get("view") === "Review") setFilter("all");
       if (p.get("view") === "Work") setFilter("project");
@@ -157,10 +162,11 @@ export default function Organizer() {
     setRecordedUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [recorded]);
-  function go(page: string, item = "", thread = captureThread) {
+  function go(page: string, item = "", thread = captureThread, version?: number) {
     if (page !== "NewJournal") clearCapture();
     setView(page);
     setSelected(item);
+    setReaderVersion(version);
     setQuery("");
     if (page === "Review") setFilter("all");
     if (page === "Work") setFilter("project");
@@ -171,6 +177,7 @@ export default function Organizer() {
     url.search = "";
     url.searchParams.set("view", page);
     if (item) url.searchParams.set("id", item);
+    if (version) url.searchParams.set("version", String(version));
     if (page === "NewJournal") {
       setCaptureThread(thread);
       if (thread) url.searchParams.set("thread", thread);
@@ -199,13 +206,13 @@ export default function Organizer() {
   const work = confirmed.filter((i) => ["project", "idea"].includes(i.kind));
   const tasks = confirmed.filter((i) => i.kind === "task");
   const sourceById = (id?: string) => state?.sources.find((s) => s.id === id);
-  const sourceButton = (id?: string, label = "Read original source") =>
+  const sourceButton = (id?: string, label = "Read original source", version?: number) =>
     id ? (
       <button
         className="oa-text"
         onClick={() => {
           const s = sourceById(id);
-          if (s) setSourceModal(s);
+          if (s) { setSourceModal(s); setModalVersion(version); }
         }}
       >
         {label} ↗
@@ -408,7 +415,7 @@ export default function Organizer() {
             return <section key={lane}>
               <h3>{lane}<small>{inLane.length} total</small></h3>
               {inLane.slice(0, 2).map((item) => {
-                const next = tasks.find((task) => task.parentId === item.id && !task.done);
+                const next = tasks.find((task) => task.id === item.nextTaskId && task.parentId === item.id && !task.done) || tasks.find((task) => task.parentId === item.id && !task.done);
                 return <article className="oa-work-card" key={item.id}>
                   <div className="oa-home-card-top"><span className="oa-eyebrow">{item.kind}</span>
                     <select disabled={busy} aria-label={`Priority for ${item.title}`} value={item.lane} onChange={(event) => void act(() => call(`items/${item.id}`, "PATCH", { lane: event.target.value }))}>
@@ -430,7 +437,8 @@ export default function Organizer() {
             {work.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select></label>
           {chosen && <div>
-            <h3>{chosen.title}</h3><p>{chosen.description || "No starting context saved yet."}</p>
+            <h3>{chosen.title}</h3><p>{chosen.motivation || chosen.description || "No starting context saved yet."}</p>
+            {chosen.currentState && <p><strong>Current state:</strong> {chosen.currentState}</p>}{chosen.outcome && <p><strong>Desired outcome:</strong> {chosen.outcome}</p>}
             {chosen.quote && <blockquote>{chosen.quote}</blockquote>}
             {sourceButton(chosen.sourceId, "Read starting source")}
             <div className="oa-home-task-list">
@@ -512,6 +520,11 @@ export default function Organizer() {
     </div>;
   }
   function batch() {
+    const historical = state!.sources.filter((source) => source.origin !== "current");
+    const indexed = historical.filter((source) => source.status === "ready").length;
+    const failed = historical.filter((source) => ["failed", "needs-transcript"].includes(source.status)).length;
+    const processing = historical.filter((source) => ["saved", "transcribing", "analyzing"].includes(source.status)).length;
+    const historicalReview = proposals.filter((item) => historical.some((source) => source.id === item.sourceId)).length;
     const b =
       state!.batches.find((b) => b.id === selected) || state!.batches.at(-1);
     const sources = b
@@ -531,6 +544,7 @@ export default function Organizer() {
           <li>2 · Review structure</li>
           <li>3 · Connected knowledge</li>
         </ol>
+        <section className="oa-baseline"><div className="oa-section-heading"><h2>Historical context coverage</h2><span className="oa-badge">{state!.baseline?.ready ? "Marked ready by you" : "Building your context"}</span></div><p>{historical.length} saved sources · {indexed} indexed · {failed} need attention · {processing} processing · {historicalReview} suggestions awaiting review</p><p className="oa-muted">{historical.length ? "Readiness is your choice; failed or unreviewed material means coverage is still partial." : "Your baseline is empty. You can start a new journal now and add older context later."}</p><div className="oa-actions"><button disabled={busy} onClick={() => void act(() => call("baseline", "PATCH", { ready: !state!.baseline?.ready }), state!.baseline?.ready ? "Baseline reopened for more context." : "Baseline readiness saved. Coverage remains visible.")}>{state!.baseline?.ready ? "Keep building this baseline" : "Mark available context ready"}</button><button className="oa-text" onClick={() => go("NewJournal")}>Start a new journal →</button></div></section>
         <div className="oa-two-col">
           <form
             ref={captureForm}
@@ -1072,6 +1086,10 @@ export default function Organizer() {
     );
   }
   function itemCard(i: Item) {
+    const originalSource = sourceById(i.sourceId);
+    const snapshot = originalSource?.versions?.find((version) => version.version === i.sourceVersion);
+    const evidence = originalSource && snapshot ? { ...originalSource, text: snapshot.text, segments: snapshot.segments } : originalSource;
+    const cueStart = evidence && i.quote ? passageStart(evidence, i.quote) : undefined;
     return (
       <article className="oa-record" key={i.id}>
         <span className="oa-eyebrow">
@@ -1082,8 +1100,12 @@ export default function Organizer() {
         <p>{i.description}</p>
         {i.kind === "example" && <><p><strong>Experience:</strong> {i.event || "No additional event details saved."}</p>{i.meaning && <p><strong>Meaning:</strong> {i.meaning}</p>}{i.lesson && <p><strong>Lesson:</strong> {i.lesson}</p>}<p className="oa-muted">Event date: {i.eventDate || "unknown"} · Saved {date(i.createdAt)} · {i.reuseEligible === false ? "Excluded from assistance" : "Eligible for relevant assistance"}</p></>}
         {!!i.topicIds?.length && <p className="oa-muted">Topics: {i.topicIds.map((id) => state!.topics?.find((topic) => topic.id === id)?.title).filter(Boolean).join(" · ")}</p>}
+        {i.kind === "goal" && <><p className="oa-muted">Direction · {i.directionType || "goal"}</p>{i.currentState && <p><strong>Current state:</strong> {i.currentState}</p>}{i.outcome && <p><strong>Desired outcome:</strong> {i.outcome}</p>}{i.finishCriteria && <p><strong>Finished when:</strong> {i.finishCriteria}</p>}</>}
+        {i.kind === "belief" && <p className="oa-muted">{i.personaType || "belief"} · {i.theme || "No theme chosen"} · Event date {i.eventDate || "unknown"}</p>}
+        {!!i.directionIds?.length && <p>Related Direction: {i.directionIds.map((id) => state!.items.find((entry) => entry.id === id)?.title).filter(Boolean).join(" · ")}</p>}
+        {evidence?.audioFile && <><p className="oa-muted">{cueStart === undefined ? "No verified passage offset; play the complete source." : "Replay this passage with preceding context."}</p><audio controls src={audio(evidence, cueStart)} /></>}
         <div className="oa-actions">
-          {sourceButton(i.sourceId)}
+          {sourceButton(i.sourceId, "Read original source", i.sourceVersion)}
           <button className="oa-text" onClick={() => setModal(i)}>
             Edit
           </button>
@@ -1116,6 +1138,8 @@ export default function Organizer() {
                   {date(h.at)} · {h.title}
                 </p>
                 <p>{h.description}</p>
+                {h.currentState && <p>Current state: {h.currentState}</p>}{h.outcome && <p>Outcome: {h.outcome}</p>}{h.finishCriteria && <p>Finished when: {h.finishCriteria}</p>}{h.motivation && <p>Motivation: {h.motivation}</p>}{h.theme && <p>Theme: {h.theme}</p>}{h.eventDate && <p>Event date: {h.eventDate}</p>}{h.directionType && <p>Direction type: {h.directionType}</p>}{h.personaType && <p>Persona type: {h.personaType}</p>}
+                {h.sourceId && sourceButton(h.sourceId, "Inspect earlier evidence", h.sourceVersion)}
               </div>
             ))}
           </details>
@@ -1167,6 +1191,8 @@ export default function Organizer() {
                 </button>
               )}
             </div>
+            <section className="oa-work-progress"><h2>Progress toward the outcome</h2><p><strong>Current state:</strong> {w.currentState || "Not recorded yet."}</p><p><strong>Desired outcome:</strong> {w.outcome || "Not recorded yet."}</p><p><strong>Motivation:</strong> {w.motivation || w.description || "Not recorded yet."}</p><label>One next task<select disabled={busy} value={w.nextTaskId || ""} onChange={(event) => void act(() => call(`items/${w.id}`, "PATCH", { nextTaskId: event.target.value }))}><option value="">No task selected</option>{tasks.filter((task) => task.parentId === w.id && !task.done).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label></section>
+            <section><h2>Goals this work advances</h2>{w.goalIds?.length ? w.goalIds.map((id) => { const goal = confirmed.find((entry) => entry.id === id); return goal ? <button key={id} className="oa-text" onClick={() => go("Direction", id)}>{goal.title} →</button> : null; }) : <p className="oa-muted">No goal link chosen. Exploration can remain unaligned.</p>}</section>
             <section>
               <div className="oa-section-heading">
                 <h2>Next steps</h2>
@@ -1309,11 +1335,7 @@ export default function Organizer() {
         <div className="oa-reader-layout">
           <article>
             <span className="oa-badge">{statusLabel(source.status)}</span>
-            {source.audioFile && <audio controls src={audio(source)} />}
-            <div className="oa-original">
-              {source.text ||
-                "No transcript yet. Your original recording is available above."}
-            </div>
+            <SourceEvidence key={source.id} source={source} version={readerVersion} chooseVersion={(version) => go("Library", source.id, captureThread, version)} canClip={!source.threadId || state!.threads.find((thread) => thread.id === source.threadId)?.status === "finished"} clip={(quote) => setModal({ kind: "example", sourceId: source.id, sourceVersion: source.sourceVersion || 1, quote, title: "", description: "", lane: "Later", reuseEligible: true })} />
             {source.error && (
               <div className="oa-warning">
                 {source.error}
@@ -1331,7 +1353,7 @@ export default function Organizer() {
               </div>
             )}
             <details>
-              <summary>Correct title or add transcript</summary>
+              <summary>{source.type === "note" ? "Correct local title" : "Correct title or add transcript"}</summary>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -1340,7 +1362,7 @@ export default function Organizer() {
                     () =>
                       call(`sources/${source.id}`, "PATCH", {
                         title: f.get("title"),
-                        text: f.get("text"),
+                        ...(source.type === "note" ? {} : { text: f.get("text") }),
                       }),
                     "Source updated.",
                   ).then((ok) => {
@@ -1356,7 +1378,7 @@ export default function Organizer() {
                     defaultValue={source.title}
                   />
                 </label>
-                <label>
+                {source.type !== "note" && <label>
                   Original transcript
                   <textarea
                     key={source.id + "text"}
@@ -1364,7 +1386,7 @@ export default function Organizer() {
                     rows={8}
                     defaultValue={source.text}
                   />
-                </label>
+                </label>}
                 <p className="oa-muted">
                   Text supporting confirmed knowledge is preserved. Use a
                   follow-up to record a changed view.
@@ -1373,16 +1395,6 @@ export default function Organizer() {
               </form>
             </details>
             <div className="oa-actions">
-              <button
-                disabled={
-                  !!source.threadId &&
-                  state!.threads.find((t) => t.id === source.threadId)
-                    ?.status !== "finished"
-                }
-                onClick={() => manual("example", source)}
-              >
-                Save a passage as an example
-              </button>
               <button onClick={() => go("Graph", source.id)}>
                 Explore connections
               </button>
@@ -1398,19 +1410,22 @@ export default function Organizer() {
             </div>
           </article>
           <aside className="oa-context">
-            <h2>Related journals & notes</h2>
+            <h2>References</h2>
             {links.map((l) => {
               const other = sourceById(l.from === source.id ? l.to : l.from);
+              const otherId = l.from === source.id ? l.to : l.from;
+              const thought = state!.items.find((item) => item.id === otherId);
+              const owner = thought?.kind === "belief" ? "Persona" : thought?.kind === "goal" ? "Direction" : thought?.kind === "example" ? "Examples" : thought?.kind === "learning" ? "Learnings" : "Work";
               return (
                 <article className="oa-reference" key={l.id}>
                   <span className="oa-badge">{l.status}</span>
                   <button
                     className="oa-title-button"
                     onClick={() =>
-                      other ? go("Library", other.id) : go("Work", l.to)
+                      other ? go("Library", other.id) : thought && ["project", "idea"].includes(thought.kind) ? go("Work", thought.id) : thought ? setModal(thought) : go(owner, otherId)
                     }
                   >
-                    {other?.title || l.label}
+                    {other?.title || thought?.title || l.label}
                   </button>
                   <p>{l.reason}</p>
                   {(l.from === source.id ? l.toQuote : l.fromQuote) && (
@@ -1562,202 +1577,18 @@ export default function Organizer() {
     );
   }
   function graph() {
-    const all = [
-      ...state!.sources.map((s) => ({
-        id: s.id,
-        title: s.title,
-        type: s.type,
-      })),
-      ...confirmed.map((i) => ({ id: i.id, title: i.title, type: i.kind })),
-    ];
-    const nodes = all.filter(
-      (n) => graphType === "all" || n.type === graphType,
-    );
-    const focus = selected;
-    const sourceEdges = confirmed
-      .filter((i) => i.sourceId)
-      .map((i) => ({
-        id: "source-" + i.id,
-        from: i.sourceId!,
-        to: i.id,
-        label: "From source",
-        status: "confirmed",
-      }));
-    const parentEdges = confirmed
-      .filter((i) => i.parentId)
-      .map((i) => ({
-        id: "parent-" + i.id,
-        from: i.parentId!,
-        to: i.id,
-        label: "Belongs to",
-        status: "confirmed",
-      }));
-    const relevant = [...state!.links, ...sourceEdges, ...parentEdges].filter(
-      (l) =>
-        l.status === "confirmed" &&
-        (!focus || l.from === focus || l.to === focus),
-    );
-    const included = focus
-      ? nodes.filter(
-          (n) =>
-            n.id === focus ||
-            relevant.some((l) => l.from === n.id || l.to === n.id),
-        )
-      : nodes;
-    const points = included.map((n, index) => ({
-      ...n,
-      x:
-        440 +
-        Math.cos((index / Math.max(included.length, 1)) * Math.PI * 2) *
-          Math.min(290, 100 + included.length * 15),
-      y:
-        260 +
-        Math.sin((index / Math.max(included.length, 1)) * Math.PI * 2) * 170,
-    }));
-    const edges = relevant;
-    return (
-      <>
-        {heading(
-          "See where your thoughts meet.",
-          "Confirmed connections and source references. Select a thought to focus its neighborhood.",
-        )}
-        <div className="oa-graph-tools">
-          <label>
-            Thought type
-            <select
-              value={graphType}
-              onChange={(e) => setGraphType(e.target.value)}
-            >
-              <option value="all">All types</option>
-              {["journal", "note", ...kinds].map((k) => (
-                <option key={k} value={k}>
-                  {labels[k] || k}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            onClick={() => setGraphZoom(Math.min(2, graphZoom + 0.2))}
-            aria-label="Zoom in"
-          >
-            ＋
-          </button>
-          <button
-            onClick={() => setGraphZoom(Math.max(0.5, graphZoom - 0.2))}
-            aria-label="Zoom out"
-          >
-            −
-          </button>
-          <button onClick={() => setSelected("")}>Show all</button>
-        </div>
-        <div className="oa-graph-scroll">
-          <svg
-            viewBox="0 0 880 520"
-            style={{ width: 880 * graphZoom, height: 520 * graphZoom }}
-            role="img"
-            aria-label="Your connected journals, notes and confirmed thoughts"
-          >
-            {edges.map((l) => {
-              const a = points.find((n) => n.id === l.from),
-                b = points.find((n) => n.id === l.to);
-              return a && b ? (
-                <line key={l.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y}>
-                  <title>{l.label}</title>
-                </line>
-              ) : null;
-            })}
-            {points.map((n) => (
-              <g
-                key={n.id}
-                role="button"
-                tabIndex={0}
-                aria-label={n.title}
-                onClick={() => setSelected(n.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") setSelected(n.id);
-                }}
-              >
-                <circle cx={n.x} cy={n.y} r={selected === n.id ? 9 : 6} />
-                <text x={n.x} y={n.y + 22} textAnchor="middle">
-                  {n.title.slice(0, 30)}
-                </text>
-              </g>
-            ))}
-          </svg>
-        </div>
-        {selected && (
-          <div className="oa-record">
-            <h3>{all.find((n) => n.id === selected)?.title}</h3>
-            <div className="oa-actions">
-              {sourceById(selected) ? (
-                <button onClick={() => go("Library", selected)}>
-                  Read journal or note
-                </button>
-              ) : (
-                <button
-                  onClick={() =>
-                    setModal(confirmed.find((i) => i.id === selected) || null)
-                  }
-                >
-                  Open thought
-                </button>
-              )}
-              <button onClick={() => setSelected("")}>Clear focus</button>
-            </div>
-          </div>
-        )}
-        <details>
-          <summary>Draw a connection</summary>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              void act(
-                () =>
-                  call("links", "POST", {
-                    from: f.get("from"),
-                    to: f.get("to"),
-                    label: f.get("label"),
-                  }),
-                "Connection saved.",
-              );
-            }}
-          >
-            <div className="oa-two-col">
-              <label>
-                From
-                <select name="from">
-                  {all.map((n) => (
-                    <option value={n.id} key={n.id}>
-                      {n.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                To
-                <select name="to">
-                  {all.map((n) => (
-                    <option value={n.id} key={n.id}>
-                      {n.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <label>
-              Relationship
-              <input
-                name="label"
-                required
-                placeholder="e.g. develops this idea"
-              />
-            </label>
-            <button disabled={busy}>Keep connection</button>
-          </form>
-        </details>
-      </>
-    );
+    return <>
+      {heading("See where your thoughts meet.", "Explore source evidence, membership and reviewed connections across your workspace.")}
+      <WorkspaceGraph state={state!} selected={selected} focus={(id) => go("Graph", id)} busy={busy} error={error} act={act} evidence={(id, version) => go("Library", id, captureThread, version)} open={(id) => {
+        const source = sourceById(id), item = confirmed.find((entry) => entry.id === id), topic = state!.topics?.find((entry) => entry.id === id);
+        if (source) go("Library", id);
+        else if (topic) go("Learnings", id);
+        else if (item?.kind === "project" || item?.kind === "idea") go("Work", id);
+        else if (item?.kind === "belief") go("Persona", id);
+        else if (item?.kind === "goal") go("Direction", id);
+        else if (item) setModal(item);
+      }} />
+    </>;
   }
   function achievements() {
     const rows = confirmed.filter((i) => i.kind === "achievement");
@@ -1855,29 +1686,34 @@ export default function Organizer() {
     );
   }
   function persona(direction = false) {
-    return (
-      <>
-        {heading(
-          direction ? "Choose where you’re headed." : "What matters to you, as it changes.",
-          "Confirmed thoughts. Earlier wording stays in the history.",
-          <button onClick={() => manual(direction ? "goal" : "belief")}>
-            {direction ? "＋ Add goal" : "＋ Add belief"}
-          </button>,
-        )}
-        <div>
-          {!direction &&
-          <section>
-            <h2>Beliefs, values & frameworks</h2>
-            {confirmed.filter((i) => i.kind === "belief").map(itemCard)}
-          </section>}
-          {direction &&
-          <section>
-            <h2>Direction & goals</h2>
-            {confirmed.filter((i) => i.kind === "goal").map(itemCard)}
-          </section>}
+    const records = confirmed.filter((item) => item.kind === (direction ? "goal" : "belief") && (item.title + " " + item.description + " " + (item.theme || "")).toLowerCase().includes(query.toLowerCase()));
+    const selectedRecord = records.find((item) => item.id === selected);
+    const themes = [...new Set(records.map((item) => item.theme || "Unsorted"))];
+    return <>
+      {heading(direction ? "Choose where you’re headed." : "What matters to you, as it changes.",
+        direction ? "Your mission, goals, strategies, challenges and narratives. You choose what guides your work." : "Confirmed beliefs, values and frameworks, organized by your own themes.",
+        <button onClick={() => manual(direction ? "goal" : "belief")}>＋ Add {direction ? "Direction record" : "Persona statement"}</button>)}
+      <label>Find {direction ? "Direction" : "a Persona statement"}<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      {direction ? <div className="oa-direction-sections">
+        {["mission", "goal", "strategy", "challenge", "narrative"].map((type) => <section key={type}>
+          <div className="oa-section-heading"><h2>{({ mission: "Mission", goal: "Goals", strategy: "Strategies", challenge: "Challenges", narrative: "Narratives" } as Record<string, string>)[type]}</h2>
+            <button className="oa-text" onClick={() => setModal({ kind: "goal", directionType: type as Item["directionType"], title: "", description: "", lane: "Later" })}>＋ Add {type}</button>
+          </div>
+          {records.filter((item) => (item.directionType || "goal") === type).map(itemCard)}
+          {!records.some((item) => (item.directionType || "goal") === type) && <p className="oa-muted">No {type} chosen yet. Add one when it is useful to you.</p>}
+        </section>)}
+      </div> : <>
+        <div className="oa-persona-map" aria-label="Persona map grouped by theme">
+          {themes.map((theme) => <section className="oa-persona-theme" key={theme}><h2>{theme}</h2><div className="oa-persona-branches">
+            {records.filter((item) => (item.theme || "Unsorted") === theme).map((item) => <button className={selected === item.id ? "oa-persona-node selected" : "oa-persona-node"} key={item.id} onClick={() => go("Persona", item.id)}><small>{item.personaType || "belief"}</small><span>{item.title}</span>{!!item.directionIds?.length && <small>{item.directionIds.length} Direction links</small>}</button>)}
+          </div></section>)}
         </div>
-      </>
-    );
+        {!records.length && empty("Your own words belong here.", "Add a belief, value or framework directly, or review an evidence-backed suggestion from a finished journal.")}
+        {selectedRecord ? <section><div className="oa-section-heading"><h2>Selected statement and evidence</h2><button onClick={() => go("Persona")}>Show all statements</button></div>{itemCard(selectedRecord)}</section> :
+          !!records.length && <details><summary>All current statements and evidence</summary>{records.map(itemCard)}</details>}
+      </>}
+      <p className="oa-muted">Saved statements reflect your confirmed choices. Journal suggestions await review in the inbox.</p>
+    </>;
   }
   function settings() {
     return (
@@ -1966,6 +1802,10 @@ export default function Organizer() {
                 kind: String(f.get("kind")),
                 ...(["learning", "example"].includes(String(f.get("kind"))) ? { topicIds: f.getAll("topicIds").map(String) } : {}),
                 ...(String(f.get("kind")) === "example" ? { event: String(f.get("event") || ""), meaning: String(f.get("meaning") || ""), lesson: String(f.get("lesson") || ""), eventDate: String(f.get("eventDate") || ""), reuseEligible: f.has("reuseEligible") } : {}),
+                ...(["project", "idea"].includes(String(f.get("kind"))) ? { currentState: String(f.get("currentState") || ""), outcome: String(f.get("outcome") || ""), motivation: String(f.get("motivation") || ""), nextTaskId: String(f.get("nextTaskId") || "") } : {}),
+                ...(String(f.get("kind")) === "goal" ? { directionType: String(f.get("directionType")), currentState: String(f.get("currentState") || ""), outcome: String(f.get("outcome") || ""), finishCriteria: String(f.get("finishCriteria") || ""), eventDate: String(f.get("eventDate") || "") } : {}),
+                ...(String(f.get("kind")) === "belief" ? { personaType: String(f.get("personaType")), theme: String(f.get("theme") || ""), directionIds: f.getAll("directionIds").map(String), eventDate: String(f.get("eventDate") || "") } : {}),
+                ...(["project", "idea", "goal"].includes(String(f.get("kind"))) ? { goalIds: f.getAll("goalIds").map(String) } : {}),
                 parentId: String(f.get("parentId") || ""),
                 lane: String(f.get("lane")),
                 status: "confirmed",
@@ -2024,6 +1864,11 @@ export default function Organizer() {
             </label>
             {["learning", "example"].includes(modal.kind || "") && <fieldset className="oa-topic-picker"><legend>Learning topics</legend>{(state!.topics || []).map((topic) => <label className="oa-check" key={topic.id}><input type="checkbox" name="topicIds" value={topic.id} defaultChecked={modal.topicIds?.includes(topic.id)} />{topic.title}</label>)}{!state!.topics?.length && <p className="oa-muted">Create a topic in Learnings when you want to group this thought.</p>}</fieldset>}
             {modal.kind === "example" && <><label>What happened<textarea name="event" defaultValue={modal.event} rows={3} /></label><label>Why it mattered<textarea name="meaning" defaultValue={modal.meaning} rows={2} /></label><label>Lesson from this experience<textarea name="lesson" defaultValue={modal.lesson} rows={2} /></label><label>Actual event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label><label className="oa-check"><input type="checkbox" name="reuseEligible" defaultChecked={modal.reuseEligible !== false} />Allow this example in relevant assistance</label></>}
+            {["project", "idea"].includes(modal.kind || "") && <><label>Current state<textarea name="currentState" defaultValue={modal.currentState} rows={2} /></label><label>Desired outcome<textarea name="outcome" defaultValue={modal.outcome} rows={2} /></label><label>Why you started<textarea name="motivation" defaultValue={modal.motivation} rows={2} /></label><label>One next task<select name="nextTaskId" defaultValue={modal.nextTaskId || ""}><option value="">No task selected</option>{tasks.filter((task) => task.parentId === modal.id && !task.done).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label></>}
+            {modal.kind === "goal" && <><label>Direction record type<select name="directionType" defaultValue={modal.directionType || "goal"}>{["mission", "goal", "strategy", "challenge", "narrative"].map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}</select></label><label>Current state<textarea name="currentState" defaultValue={modal.currentState} rows={2} /></label><label>Desired outcome<textarea name="outcome" defaultValue={modal.outcome} rows={2} /></label><label>Checkable finish criteria<textarea name="finishCriteria" defaultValue={modal.finishCriteria} rows={2} /></label></>}
+            {["goal", "belief"].includes(modal.kind || "") && <label>Known event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label>}
+            {modal.kind === "belief" && <><label>Persona statement type<select name="personaType" defaultValue={modal.personaType || "belief"}>{["belief", "value", "framework"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Theme<input name="theme" defaultValue={modal.theme} placeholder="e.g. Creativity or relationships" /></label><fieldset className="oa-topic-picker"><legend>Related Direction records</legend>{confirmed.filter((entry) => entry.kind === "goal").map((entry) => <label className="oa-check" key={entry.id}><input type="checkbox" name="directionIds" value={entry.id} defaultChecked={modal.directionIds?.includes(entry.id)} />{entry.title}</label>)}</fieldset></>}
+            {["project", "idea", "goal"].includes(modal.kind || "") && <fieldset className="oa-topic-picker"><legend>Confirmed goals this advances</legend>{confirmed.filter((entry) => entry.kind === "goal" && (entry.directionType || "goal") === "goal" && entry.id !== modal.id).map((entry) => <label className="oa-check" key={entry.id}><input type="checkbox" name="goalIds" value={entry.id} defaultChecked={modal.goalIds?.includes(entry.id)} />{entry.title}</label>)}<p className="oa-muted">Leave unlinked when no chosen goal applies.</p></fieldset>}
             <label>
               Project or idea this belongs to
               <select name="parentId" defaultValue={modal.parentId || ""}>
@@ -2118,7 +1963,7 @@ export default function Organizer() {
       Morning: morning,
       Persona: () => persona(),
       Direction: () => persona(true),
-      Ask: () => <>{heading("Ask about your thoughts.", "Personalized answers are not connected yet.")}{empty("Your saved sources remain available.", "Use Insights to search existing knowledge, or browse your journals and notes.", <button onClick={() => go("Insights")}>Open search & Insights</button>)}</>,
+      Ask: () => <>{heading("Ask about your thoughts.", "Answers draw on relevant eligible memories, with their original context.")}<AskMemory revision={state.revision} open={(citation) => { const item = state.items.find((entry) => entry.id === (citation.itemId || citation.id)); if (citation.sourceId) go("Library", citation.sourceId, captureThread, item?.sourceVersion); else if (item) setModal(item); }} /></>,
       Settings: settings,
     } as Record<string, () => React.ReactNode>
   )[view];
@@ -2223,15 +2068,10 @@ export default function Organizer() {
                 ×
               </button>
             </div>
-            {sourceModal.audioFile && (
-              <audio controls src={audio(sourceModal)} />
-            )}
-            <div className="oa-original">
-              {sourceModal.text || "No transcript supplied."}
-            </div>
+            <SourceEvidence key={sourceModal.id} source={sourceModal} version={modalVersion} chooseVersion={setModalVersion} />
             <button
               onClick={() => {
-                go("Library", sourceModal.id);
+                go("Library", sourceModal.id, captureThread, modalVersion);
                 setSourceModal(null);
               }}
             >

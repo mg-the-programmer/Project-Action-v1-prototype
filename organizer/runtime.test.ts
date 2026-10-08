@@ -70,3 +70,14 @@ test("a complete backup restores decisions and original audio into an empty work
   expect((await api(empty,"restore","POST",invalid)).status).toBe(400);
   expect((await api(empty,"workspace")).body.items).toHaveLength(0);
 });
+test("restore rejects malformed records and missing originals before changing an empty workspace",async()=>{
+ const app=setup();const project=(await api(app,"items","POST",{kind:"project",title:"Harvest"})).body;
+ const backup=(await api(app,"backup")).body;
+ const malformed=structuredClone(backup);malformed.workspace.items[0].kind="unknown-category";
+ const empty=setup();
+ expect((await api(empty,"restore","POST",malformed)).status).toBe(400);
+ expect((await api(empty,"workspace")).body.items).toHaveLength(0);
+ const dangling=structuredClone(backup);dangling.workspace.items[0].parentId="missing-parent";
+ expect((await api(empty,"restore","POST",dangling)).status).toBe(400);
+ expect((await api(app,"workspace")).body.items[0].id).toBe(project.id);
+});

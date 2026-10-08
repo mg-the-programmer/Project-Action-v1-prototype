@@ -4,6 +4,7 @@ import {
   id,
   now,
   evidenceExists,
+  passageStart,
   findRelated,
   kinds,
   type Source,
@@ -12,7 +13,8 @@ import {
 } from "./model";
 import { validateAnalysis, type Providers } from "./providers";
 import { knowledgeFields } from "./knowledge";
-import { eligibleItems, type Memory } from "./memory";
+import { directionFields } from "./direction";
+import { eligibleItems, eligibleSources, type Memory } from "./memory";
 import { endpointEvidence, endpointSource, evidenceSource } from "./evidence";
 import { knownSourceDate, markdownIdentity, markdownTitle } from "./markdown";
 
@@ -84,10 +86,18 @@ export class Organizer {
   private requireCurrentEvidence(state: Workspace, sources: Source[]) {
     if (sources.some(snapshot => {
       const current = state.sources.find(source => source.id === snapshot.id);
-      return !current || current.text !== snapshot.text ||
-        JSON.stringify(current.segments) !== JSON.stringify(snapshot.segments);
+      return !current || (snapshot.contextDigest
+        ? snapshot.contextDigest !== Bun.hash(JSON.stringify([current.text,current.segments])).toString()
+        : current.text !== snapshot.text || JSON.stringify(current.segments) !== JSON.stringify(snapshot.segments));
     }))
       throw new InputError("A source changed during analysis. Retry to use its corrected evidence.");
+  }
+  private async reflectionContext(state: Workspace, current: Source[]) {
+    const related = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
+    const prompted = eligibleSources(this.store.read()).filter(source =>
+      current.some(entry => entry.promptedBy === source.id) &&
+      !current.some(entry => entry.id === source.id));
+    return [...prompted, ...related.filter(source => !prompted.some(prompt => prompt.id === source.id))];
   }
   createThread(title = "New reflection") {
     const thread = {
@@ -105,12 +115,13 @@ export class Organizer {
     threadId?: string,
     title?: string,
     text?: string,
+    promptedBy?: string,
   ) {
-    const work = this.uploads.then(() => this.saveUpload(files, mode, threadId, title, text));
+    const work = this.uploads.then(() => this.saveUpload(files, mode, threadId, title, text, promptedBy));
     this.uploads = work.catch(() => {});
     return work;
   }
-  private async saveUpload(files: File[], mode: string, threadId?: string, title?: string, text?: string) {
+  private async saveUpload(files: File[], mode: string, threadId?: string, title?: string, text?: string, promptedBy?: string) {
     if (!["historical", "current"].includes(mode))
       throw new InputError("Choose historical import or current journal.");
     if (files.length > 30)
@@ -125,6 +136,13 @@ export class Organizer {
           ))
     )
       throw new InputError("Open a reflection before adding its journals.");
+    if (promptedBy) {
+      const prompt = this.source(promptedBy);
+      const promptThread = this.store.read().threads.find(thread => thread.id === prompt.threadId);
+      if (mode !== "current" ||
+        (prompt.origin === "current" && prompt.threadId !== threadId && promptThread?.status !== "finished"))
+        throw new InputError("Choose a source in this reflection or an earlier saved memory to prompt the follow-up.");
+    }
     if (!files.length && !text?.trim())
       throw new InputError("Choose files or add journal text.");
     const batch =
@@ -236,6 +254,7 @@ export class Organizer {
         ...identity,
         batchId: batch?.id,
         threadId: mode === "current" ? threadId : undefined,
+        promptedBy: promptedBy || undefined,
       };
       if (markdown !== undefined) {
         source.origin = "notion";
@@ -370,7 +389,7 @@ export class Organizer {
       const current = source.threadId
         ? state.sources.filter((s) => s.threadId === source.threadId && s.text)
         : [source];
-      const context = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
+      const context = await this.reflectionContext(state, current);
       const mode = source.origin === "current" ? "recall" : "organize";
       const raw = await this.providers.analyze(
         current,
@@ -381,7 +400,8 @@ export class Organizer {
       );
       this.store.update((s) => {
         this.requireCurrentEvidence(s, [...current, ...context]);
-        const valid = validateAnalysis(raw, current, context, s, mode);
+        const eligible = eligibleSources(s);
+        const valid = validateAnalysis(raw, current, context.map(source=>eligible.find(s=>s.id===source.id) || source), s, mode);
         s.items.push(...valid.items);
         s.links.push(...valid.links);
         const x = s.sources.find((s) => s.id === sourceId)!;
@@ -485,7 +505,7 @@ export class Organizer {
       try {
         const state = this.store.read(),
           current = state.sources.filter((s) => s.threadId === threadId),
-          context = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
+          context = await this.reflectionContext(state, current);
         const raw = await this.providers.analyze(
           current,
           context,
@@ -495,7 +515,8 @@ export class Organizer {
         );
         this.store.update((s) => {
           this.requireCurrentEvidence(s, [...current, ...context]);
-          const valid = validateAnalysis(raw, current, context, s, "organize");
+          const eligible = eligibleSources(s);
+          const valid = validateAnalysis(raw, current, context.map(source=>eligible.find(s=>s.id===source.id) || source), s, "organize");
           s.items.push(...valid.items);
           s.links.push(...valid.links);
           for (const snapshot of current) {
@@ -524,6 +545,7 @@ export class Organizer {
     if (!patch.title?.trim() || !kinds.includes(patch.kind as any))
       throw new InputError("Choose a category and a concrete English title.");
     const source = patch.sourceId ? this.source(patch.sourceId) : undefined;
+    if(patch.kind === "cue" && !source)throw new InputError("A recall cue needs an original journal passage.");
     if (source && !evidenceExists(source.text, patch.quote || ""))
       throw new InputError("Choose an original passage from this source.");
     if (
@@ -540,6 +562,7 @@ export class Organizer {
         description: patch.description?.trim() || "",
         sourceId: source?.id,
         sourceVersion: source ? source.sourceVersion || 1 : undefined,
+        start: source ? passageStart(source,patch.quote || "") : undefined,
         quote: patch.quote || "",
         status: "confirmed",
         lane: patch.lane || "Later",
@@ -557,6 +580,7 @@ export class Organizer {
       this.validParent(item, s);
       this.validWork(item, s);
       knowledgeFields(item, patch, s);
+      directionFields(item, patch, s);
       if(item.kind === "example" && item.sourceId){
         const prior=s.items.find(i=>i.kind==="example" && i.sourceId===item.sourceId && i.quote===item.quote && i.status==="confirmed");
         if(prior)return prior;
@@ -632,6 +656,7 @@ export class Organizer {
         "nextTaskId",
       ] as const)
         if (patch[key] !== undefined) (updated as any)[key] = patch[key];
+      directionFields(updated, patch, s);
       if (
         !updated.title.trim() ||
         ![...kinds, "context"].includes(updated.kind) ||
@@ -688,10 +713,11 @@ export class Organizer {
     });
   }
   addLink(from: string, to: string, label: string) {
+    if(typeof from!=="string" || typeof to!=="string" || typeof label!=="string")throw new InputError("Choose saved thoughts and a relationship label.");
     return this.store.update((s) => {
       const exists = (x: string) =>
         s.sources.some((a) => a.id === x) ||
-        s.items.some((i) => i.id === x && i.status === "confirmed");
+        s.items.some((i) => i.id === x && i.status === "confirmed") || s.topics?.some(topic=>topic.id===x);
       if (from === to || !exists(from) || !exists(to) || !label.trim())
         throw new InputError(
           "Choose two different saved thoughts and describe the connection.",
@@ -705,6 +731,7 @@ export class Organizer {
         id: id(),
         from,
         to,
+        origin: "user" as const,
         label,
         reason: "Connected by you.",
         fromQuote: "",
@@ -740,6 +767,25 @@ export class Organizer {
       if (comment?.trim())
         link.comments.push({ text: comment.trim(), at: now() });
       return link;
+    });
+  }
+  editLink(linkId:string,patch:{status?:string;comment?:string;label?:string;reason?:string}){
+    const link=this.store.read().links.find(l=>l.id===linkId);
+    if(!link)throw new InputError("Connection not found.",404);
+    if(patch.label!==undefined && (typeof patch.label!=="string" || !patch.label.trim() || patch.label.length>300))throw new InputError("Describe the relationship in up to 300 characters.");
+    if(patch.reason!==undefined && (typeof patch.reason!=="string" || !patch.reason.trim() || patch.reason.length>20000))throw new InputError("Explain why this relationship matters.");
+    if(patch.comment!==undefined && typeof patch.comment!=="string")throw new InputError("Comments must be text.");
+    // Validate the entire proposed edit before saving its review decision.
+    const status=patch.status || link.status;
+    const reviewed=this.reviewLink(linkId,status,patch.comment);
+    return this.store.update(s=>{
+      const changed=s.links.find(l=>l.id===linkId)!;
+      if(patch.label!==undefined || patch.reason!==undefined || status!==link.status){
+        (changed.history ||= []).push({label:link.label,reason:link.reason,status:link.status,at:now()});
+        if(patch.label!==undefined)changed.label=patch.label.trim();
+        if(patch.reason!==undefined)changed.reason=patch.reason.trim();
+      }
+      return changed;
     });
   }
 }

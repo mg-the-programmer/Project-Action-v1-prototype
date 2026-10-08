@@ -71,6 +71,7 @@ export function createApplication(
             String(form.get("threadId") || ""),
             String(form.get("title") || ""),
             String(form.get("text") || ""),
+            String(form.get("promptedBy") || ""),
           ),
           201,
         );
@@ -161,6 +162,15 @@ export function createApplication(
         return json(app.addItem(await request.json()), 201);
       if(path === "/api/topics" && request.method === "POST")return json(knowledge.saveTopic(await request.json()),201);
       if(path === "/api/context" && request.method === "GET")return json(await memory.context(url.searchParams.get("query")));
+      if(path === "/api/baseline" && ["GET","PATCH"].includes(request.method)){
+        if(request.method === "PATCH"){
+          const body=await request.json();
+          if(typeof body.ready!=="boolean")throw new InputError("Choose whether the historical baseline is ready.");
+          store.update(s=>{s.baseline={ready:body.ready,markedAt:now()};});
+        }
+        const s=store.read(),historical=s.sources.filter(source=>source.origin!=="current");
+        return json({...s.baseline,ready:s.baseline?.ready || false,saved:historical.length,indexed:historical.filter(source=>source.status==="ready").length,failed:historical.filter(source=>source.status==="failed" || source.status==="needs-transcript").length,processing:historical.filter(source=>["saved","transcribing","analyzing"].includes(source.status)).length,awaitingReview:s.items.filter(i=>i.status==="suggested" && historical.some(source=>source.id===i.sourceId)).length});
+      }
       if(path === "/api/ask" && request.method === "POST")return json(await memory.ask((await request.json()).question));
       const topicMatch=path.match(/^\/api\/topics\/([\w-]+)$/);
       if(topicMatch && request.method === "PATCH")return json(knowledge.saveTopic(await request.json(),topicMatch[1]));
@@ -174,7 +184,7 @@ export function createApplication(
       match = path.match(/^\/api\/links\/([\w-]+)$/);
       if (match && request.method === "PATCH") {
         const b = await request.json();
-        return json(app.reviewLink(match[1], b.status, b.comment));
+        return json(app.editLink(match[1], b));
       }
       if (path === "/api/preferences" && request.method === "PATCH") {
         const b = await request.json();
@@ -333,14 +343,26 @@ export function createApplication(
   }
   return { store, app, fetch: fetchRequest };
 }
-if (import.meta.main) {
-  const application = createApplication();
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: Number(process.env.PORT || 3011),
-    maxRequestBodySize: 55 * 1024 * 1024,
-    idleTimeout: 120,
-    fetch: application.fetch,
-  });
-  console.log(`Project Action is ready at ${server.url} · ${now()}`);
+export function startApplication(settings: {directory?:string;port?:number;providers?:Providers} = {}) {
+  const port=settings.port ?? Number(process.env.PORT || 3011);
+  if(!Number.isInteger(port) || port<0 || port>65535)throw new InputError("Choose a valid local port from 1 to 65535.");
+  let application: ReturnType<typeof createApplication> | undefined;
+  let server: ReturnType<typeof Bun.serve>;
+  // Bind before touching the database: a second start must not interrupt the first instance's jobs.
+  try{
+    server=Bun.serve({hostname:"127.0.0.1",port,maxRequestBodySize:450*1024*1024,idleTimeout:120,fetch:request=>application?application.fetch(request):new Response("Opening workspace",{status:503})});
+  }catch{
+    throw new InputError("The local address is already in use. Stop the existing application or choose another PORT before restarting.",409);
+  }
+  try{application=createApplication(settings.directory,settings.providers);}catch(error){server.stop(true);throw error;}
+  return {application,server};
+}
+if(import.meta.main){
+  try{
+    const running=startApplication();
+    console.log(`Project Action is ready at ${running.server.url} · ${now()}`);
+  }catch(error){
+    console.error(error instanceof InputError ? error.message : "Could not open the local workspace. Check its storage and restart.");
+    process.exitCode=1;
+  }
 }

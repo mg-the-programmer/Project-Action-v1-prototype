@@ -1,6 +1,6 @@
 # 36: Current reflection and follow-ups
 
-Status: ready-for-agent
+Status: claimed
 Grouped plan: 11
 Spec: ../spec.md
 
@@ -29,4 +29,6 @@ Blocked by: 26
 ## Comments
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
+
+- 2026-10-09 backend evidence: current journal uploads retain `promptedBy` source identity; invalid/missing prompts or another unfinished reflection are rejected before saving. Thread source order and independently saved originals survive restart. Explicitly recalled historical evidence remains in eligible analysis context even when follow-up wording has no lexical match. Reflection-mode provider item output cannot create automatic work. Three journeys in `organizer/reflection-api.test.ts` pass; all 43 organizer tests pass with 295 assertions and organizer TypeScript checks pass. Follow-up recording, browser history and visible UI acceptance remain pending; this slice stays claimed.
 

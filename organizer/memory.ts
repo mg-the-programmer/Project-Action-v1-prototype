@@ -1,4 +1,4 @@
-import { words, type Item, type Source, type Workspace } from "./model";
+import { words, evidenceExists, type Item, type Source, type Workspace } from "./model";
 import { InputError } from "./service";
 import type { Store } from "./store";
 
@@ -9,13 +9,20 @@ export interface MemoryProvider {
   rank(query:string,candidates:Candidate[]):Promise<{id:string;score:number}[]>;
   answer?(question:string,context:MemoryContext):Promise<{answer:string;citationIds:string[]}>;
 }
-export function eligibleItems(state:Workspace){return state.items.filter(i=>i.status==="confirmed" && !i.hidden && (i.kind!=="example" || i.reuseEligible!==false));}
+function excludedQuotes(state:Workspace){return state.items.filter(i=>i.kind==="example" && (i.hidden || i.status==="dismissed" || i.reuseEligible===false) && i.quote).map(i=>i.quote);}
+export function eligibleItems(state:Workspace){
+  const exclusions=excludedQuotes(state);
+  return state.items.filter(i=>i.status==="confirmed" && !i.hidden && (i.kind!=="example" || i.reuseEligible!==false) && !exclusions.some(quote=>evidenceExists(i.quote,quote) || evidenceExists(quote,i.quote)));
+}
 export function eligibleSources(state:Workspace):Source[]{
-  const exclusions=state.items.filter(i=>i.kind==="example" && (i.hidden || i.status==="dismissed" || i.reuseEligible===false) && i.quote).map(i=>i.quote);
+  const exclusions=excludedQuotes(state);
   return state.sources.filter(s=>s.text.trim()).map(source=>{
     let text=source.text;
-    for(const quote of exclusions)text=text.split(quote).join("[Memory withheld from assistance]");
-    return {...source,text,segments:source.segments.filter(segment=>!exclusions.some(quote=>quote.includes(segment.text.trim()) || segment.text.includes(quote))),versions:undefined};
+    for(const quote of exclusions){
+      const pattern=quote.trim().split(/\s+/u).map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("\\s+");
+      text=text.replace(new RegExp(pattern,"gu"),"[Memory withheld from assistance]");
+    }
+    return {...source,text,contextDigest:Bun.hash(JSON.stringify([source.text,source.segments])).toString(),segments:source.segments.filter(segment=>!exclusions.some(quote=>quote.includes(segment.text.trim()) || segment.text.includes(quote))),versions:undefined};
   });
 }
 const lexical=(query:string,candidates:Candidate[])=>{
