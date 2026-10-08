@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { emptyWorkspace, type Workspace } from "./model";
+import { defaultPreferences, emptyWorkspace, type Workspace } from "./model";
 
 export class Store {
   readonly db: Database;
@@ -20,13 +20,16 @@ export class Store {
       .run(JSON.stringify(emptyWorkspace()));
   }
   read(): Workspace {
-    return JSON.parse(
+    const workspace = JSON.parse(
       (
         this.db.query("SELECT content FROM workspace WHERE id=1").get() as {
           content: string;
         }
       ).content,
     );
+    // Older local workspaces only stored visible sections.
+    workspace.preferences = { ...defaultPreferences(), ...workspace.preferences };
+    return workspace;
   }
   update<T>(change: (state: Workspace) => T): T {
     return this.db.transaction(() => {

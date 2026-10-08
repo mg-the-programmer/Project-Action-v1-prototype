@@ -3,7 +3,7 @@ import { Store } from "./store";
 import { Organizer, InputError } from "./service";
 import { ConfiguredProviders } from "./providers";
 import type { Providers } from "./providers";
-import { now } from "./model";
+import { homeSections, now } from "./model";
 
 const root = resolve(import.meta.dir, "..");
 export function createApplication(
@@ -117,12 +117,25 @@ export function createApplication(
       }
       if (path === "/api/preferences" && request.method === "PATCH") {
         const b = await request.json();
+        if (!b || typeof b !== "object" || Array.isArray(b))
+          throw new InputError("Submit workspace preferences as an object.");
+        const choices: Record<string, readonly string[]> = {
+          theme: ["light", "dark", "system"], width: ["wide", "comfortable"],
+          density: ["comfortable", "compact"], sidebar: ["shown", "hidden"],
+        };
+        for (const key of Object.keys(b)) {
+          if (!["sections", "title", ...Object.keys(choices)].includes(key))
+            throw new InputError("Unknown workspace preference.");
+          if (choices[key] && !choices[key].includes(b[key]))
+            throw new InputError(`Choose a supported ${key} setting.`);
+        }
+        if ("title" in b && (typeof b.title !== "string" || !b.title.trim() || b.title.trim().length > 120))
+          throw new InputError("Home title must contain 1 to 120 characters.");
+        if ("sections" in b && (!Array.isArray(b.sections) || b.sections.some((key: unknown) => !homeSections.includes(key as any)) || new Set(b.sections).size !== b.sections.length))
+          throw new InputError("Choose each supported Home section at most once.");
+        if ("title" in b) b.title = b.title.trim();
         store.update((s) => {
-          s.preferences.sections = Array.isArray(b.sections)
-            ? b.sections.filter((x: string) =>
-                ["attention", "work", "recent", "learnings"].includes(x),
-              )
-            : s.preferences.sections;
+          Object.assign(s.preferences, b);
         });
         return json(store.read().preferences);
       }

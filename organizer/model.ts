@@ -81,6 +81,24 @@ export type Batch = {
   createdAt: string;
   sourceIds: string[];
 };
+export const homeSections = ["attention", "work", "recent", "learnings"] as const;
+export type HomeSection = (typeof homeSections)[number];
+export type Preferences = {
+  sections: HomeSection[];
+  title: string;
+  theme: "light" | "dark" | "system";
+  width: "wide" | "comfortable";
+  density: "comfortable" | "compact";
+  sidebar: "shown" | "hidden";
+};
+export const defaultPreferences = (): Preferences => ({
+  sections: ["attention", "work"],
+  title: "A place for what’s on your mind.",
+  theme: "light",
+  width: "wide",
+  density: "comfortable",
+  sidebar: "shown",
+});
 export type Workspace = {
   version: 1;
   sources: Source[];
@@ -88,7 +106,7 @@ export type Workspace = {
   links: Connection[];
   threads: Thread[];
   batches: Batch[];
-  preferences: { sections: string[] };
+  preferences: Preferences;
   revision: number;
 };
 export const emptyWorkspace = (): Workspace => ({
@@ -98,7 +116,7 @@ export const emptyWorkspace = (): Workspace => ({
   links: [],
   threads: [],
   batches: [],
-  preferences: { sections: ["attention", "work"] },
+  preferences: defaultPreferences(),
   revision: 0,
 });
 export const now = () => new Date().toISOString();

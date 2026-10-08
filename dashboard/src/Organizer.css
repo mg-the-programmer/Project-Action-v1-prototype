@@ -212,13 +212,14 @@
 .oa-root .oa-menu-button {
   display: none;
 }
+.oa-root .oa-menu-button[data-sidebar="hidden"] { display: inline-flex; }
 .oa-app {
   display: grid;
   grid-template-columns: 205px minmax(0, 1fr);
   min-height: calc(100vh - 57px);
 }
 .oa-sidebar {
-  background: #f4f3ef;
+  background: var(--wash);
   border-right: 1px solid var(--line);
   padding: 22px 11px;
   position: sticky;
@@ -253,7 +254,7 @@
   color: var(--soft);
 }
 .oa-sidebar a.selected {
-  background: #e9e7df;
+  background: var(--line);
 }
 .oa-sidebar > p {
   font-size: 10px;
@@ -267,7 +268,64 @@
   width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
+  margin: 0 auto;
 }
+.oa-width-comfortable .oa-main { max-width: 1060px; }
+.oa-heading-actions { display: flex; gap: 10px; flex-shrink: 0; }
+.oa-root[data-theme="dark"] {
+  --paper: #202321; --panel: #282c29; --ink: #edf0ea; --soft: #b2b9af;
+  --line: #41473f; --wash: #2e332e; --accent: #acd5b6; --accent-wash: #2a3d30;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  .oa-root[data-theme="system"] {
+    --paper: #202321; --panel: #282c29; --ink: #edf0ea; --soft: #b2b9af;
+    --line: #41473f; --wash: #2e332e; --accent: #acd5b6; --accent-wash: #2a3d30;
+    color-scheme: dark;
+  }
+}
+.oa-root .oa-primary { color: var(--paper); }
+.oa-root .oa-primary:hover { background: var(--accent); filter: brightness(.9); }
+.oa-sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
+.oa-sidebar-hidden .oa-sidebar {
+  position: fixed; top: 57px; left: 0; bottom: 0; width: 220px; z-index: 50;
+  transform: translateX(-100%);
+}
+.oa-sidebar-hidden .oa-sidebar.open { transform: translateX(0); }
+.oa-root .oa-nav-dismiss { display: none; }
+.oa-sidebar-hidden .oa-nav-dismiss { display: block; position: fixed; inset: 57px 0 0; background: #18251d55; border: 0; border-radius: 0; z-index: 49; }
+.oa-section-choice { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); gap: 12px; }
+.oa-section-choice > div { display: flex; gap: 5px; }
+.oa-section-choice .oa-check { margin: 12px 0; }
+.oa-home-main { padding-top: 24px; padding-bottom: 24px; }
+.oa-home .oa-heading { margin-bottom: 20px; }
+.oa-home .oa-heading h1 { font-size: clamp(25px, 2.2vw, 32px); max-width: 680px; }
+.oa-home .oa-heading > div > p:last-child { font-size: 13px; }
+.oa-home-start { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+.oa-home-start p { font-size: 12px; }
+.oa-home > div + div { margin-top: 20px; }
+.oa-home .oa-summary { margin-bottom: 0; gap: 12px; }
+.oa-home .oa-summary button { padding: 12px 15px; }
+.oa-home .oa-summary b { font-size: 22px; }
+.oa-home .oa-section-heading { margin-bottom: 12px; }
+.oa-home .oa-section-heading h2 { font-size: 18px; }
+.oa-home .oa-lanes { gap: 16px; }
+.oa-home .oa-lanes h3 { padding-bottom: 8px; margin-bottom: 10px; }
+.oa-home .oa-work-card { padding: 11px 13px; margin-bottom: 10px; }
+.oa-home-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.oa-home .oa-title-button {
+  font-size: 14px; line-height: 1.4; height: 40px; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 6px 0;
+}
+.oa-home .oa-work-card p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin: 4px 0 0; }
+.oa-home .oa-home-context { margin: 12px 0 0; padding-top: 10px; }
+.oa-home-task-list { margin: 12px 0; }
+.oa-density-compact .oa-record { padding: 12px 0; }
+.oa-density-compact .oa-source-row { padding: 10px 0; }
+.oa-density-compact .oa-task { padding: 8px 0; }
+.oa-density-compact .oa-work-list { padding: 12px 0; }
+.oa-density-compact .oa-work-card { padding: 9px 11px; }
+.oa-density-compact .oa-home .oa-work-card { margin-bottom: 7px; }
 .oa-heading {
   display: flex;
   justify-content: space-between;
@@ -866,6 +924,9 @@
   }
 }
 @media (max-width: 760px) {
+  .oa-root .oa-nav-dismiss { display: block; position: fixed; inset: 57px 0 0; background: #18251d55; border: 0; border-radius: 0; z-index: 49; }
+  .oa-home .oa-heading-actions { flex-wrap: wrap; }
+  .oa-home-start { align-items: start; flex-direction: column; gap: 4px; }
   .oa-root .oa-menu-button {
     display: inline-flex;
   }
@@ -935,6 +996,7 @@
   .oa-work-card .oa-title-button {
     grid-column: 1;
   }
+  .oa-home .oa-work-card { display: block; }
   .oa-source-row {
     flex-wrap: wrap;
     gap: 10px;

@@ -8,7 +8,7 @@ import {
   type Thread,
   type Connection,
 } from "./organizer-api";
-import { kinds, passageStart } from "../../organizer/model";
+import { defaultPreferences, homeSections, kinds, passageStart, type HomeSection, type Preferences } from "../../organizer/model";
 import { LegacyDashboard } from "./App";
 import "./Organizer.css";
 
@@ -32,12 +32,15 @@ const navigation = [
   ["Review", "✓", "Review inbox"],
   ["Library", "▤", "Journals & notes"],
   ["Work", "□", "Projects & ideas"],
-  ["Learnings", "◇", "Learnings & examples"],
-  ["Graph", "⋈", "Connections"],
+  ["Learnings", "◇", "Learnings"],
+  ["Examples", "◈", "Examples"],
+  ["Graph", "⋈", "Graph & connections"],
   ["Buddy", "✦", "Your buddy"],
   ["Achievements", "☆", "Wall of fame"],
   ["Morning", "☀", "Happy mornings"],
-  ["Persona", "○", "Persona & direction"],
+  ["Direction", "↗", "Direction"],
+  ["Persona", "○", "Persona"],
+  ["Ask", "?", "Ask"],
   ["Insights", "▥", "Insights"],
   ["Settings", "⚙", "Settings"],
 ];
@@ -84,9 +87,28 @@ export default function Organizer() {
   const [recording, setRecording] = useState(false),
     [recorded, setRecorded] = useState<File | null>(null);
   const [recordedUrl, setRecordedUrl] = useState("");
+  const [customization, setCustomization] = useState<Preferences | null>(null);
+  const [homeProject, setHomeProject] = useState("");
   const recorder = useRef<MediaRecorder | null>(null),
     media = useRef<MediaStream | null>(null);
   const captureForm = useRef<HTMLFormElement>(null);
+  const recordingSession = useRef(0);
+  const customizationDialog = useRef<HTMLElement>(null);
+  function clearCapture() {
+    recordingSession.current++;
+    if (recorder.current && recorder.current.state !== "inactive") recorder.current.stop();
+    media.current?.getTracks().forEach((track) => track.stop());
+    recorder.current = null;
+    media.current = null;
+    setRecording(false);
+    setRecorded(null);
+  }
+  useEffect(() => {
+    if (!customization) return;
+    const previous = document.activeElement as HTMLElement | null;
+    customizationDialog.current?.querySelector<HTMLInputElement>("input")?.focus();
+    return () => previous?.focus();
+  }, [!!customization]);
 
   async function refresh() {
     const s = await call<AppState>("workspace");
@@ -102,11 +124,18 @@ export default function Organizer() {
     const timer = setInterval(() => void refresh().catch(() => {}), 2500);
     return () => {
       clearInterval(timer);
+      recordingSession.current++;
+      if (recorder.current && recorder.current.state !== "inactive") recorder.current.stop();
       media.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
   useEffect(() => {
     const onPop = () => {
+      clearCapture();
+      setMenu(false);
+      setQuery("");
+      setError("");
+      setMessage("");
       const p = new URLSearchParams(location.search);
       setView(p.get("view") || "Home");
       setSelected(p.get("id") || "");
@@ -127,6 +156,7 @@ export default function Organizer() {
     return () => URL.revokeObjectURL(url);
   }, [recorded]);
   function go(page: string, item = "", thread = captureThread) {
+    if (page !== "NewJournal") clearCapture();
     setView(page);
     setSelected(item);
     setQuery("");
@@ -192,8 +222,10 @@ export default function Organizer() {
     });
 
   async function startRecording() {
+    const session = ++recordingSession.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (session !== recordingSession.current) { stream.getTracks().forEach((track) => track.stop()); return; }
       media.current = stream;
       const r = new MediaRecorder(stream);
       recorder.current = r;
@@ -202,6 +234,8 @@ export default function Organizer() {
         if (e.data.size) chunks.push(e.data);
       };
       r.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (session !== recordingSession.current) return;
         const mime = r.mimeType || "audio/webm";
         setRecorded(
           new File(
@@ -211,12 +245,18 @@ export default function Organizer() {
           ),
         );
         setRecording(false);
-        stream.getTracks().forEach((t) => t.stop());
+        recorder.current = null;
+        media.current = null;
       };
       r.start();
       setRecording(true);
       setError("");
     } catch {
+      if (session !== recordingSession.current) return;
+      media.current?.getTracks().forEach((track) => track.stop());
+      media.current = null;
+      recorder.current = null;
+      setRecording(false);
       setError(
         "Microphone access is unavailable. You can upload a recording or write your journal.",
       );
@@ -232,6 +272,11 @@ export default function Organizer() {
     ).files;
     for (const file of files || []) form.append("files", file);
     if (recorded && mode === "current") form.append("files", recorded);
+    const chosenFiles = form.getAll("files") as File[];
+    if (String(form.get("text") || "").trim() && (chosenFiles.length > 1 || chosenFiles.some((file) => !/\.(mp3|wav|m4a|ogg|webm|mp4|aac|flac)$/i.test(file.name)))) {
+      setError("Use written text on its own, or as the transcript for one audio recording. Import other files separately.");
+      return;
+    }
     if (
       !form.getAll("files").length &&
       !String(form.get("text") || "").trim()
@@ -337,184 +382,132 @@ export default function Organizer() {
   }
 
   function home() {
-    const attention = state!.sources.filter(
-      (s) => s.status === "failed",
-    ).length;
     const sections = state!.preferences.sections;
-    return (
-      <>
-        {heading(
-          "A place for what’s on your mind.",
-          "See what needs a decision, then choose where to focus.",
-          <button className="oa-primary" onClick={() => go("NewJournal")}>
-            Add a journal
-          </button>,
-        )}
-        {!state!.sources.length && work.length === 0 ? (
-          empty(
-            "Start with your earlier thoughts.",
-            "Import old journals and notes to give your buddy some context. Or start with a new reflection.",
-            <>
-              <button className="oa-primary" onClick={() => go("Batch")}>
-                Import old journals & notes
-              </button>
-              <button onClick={() => go("NewJournal")}>
-                Write a new journal
-              </button>
-            </>,
-          )
-        ) : (
-          <>
-            {sections.includes("attention") && (
-              <div className="oa-summary">
-                <button onClick={() => go("Review")}>
-                  <b>{proposals.length}</b>
-                  <span>thoughts to organize</span>
-                </button>
-                <button onClick={() => go("Buddy")}>
-                  <b>
-                    {
-                      state!.links.filter((l) => l.status === "suggested")
-                        .length
-                    }
-                  </b>
-                  <span>connections to consider</span>
-                </button>
-                <button onClick={() => go("Batch")}>
-                  <b>{attention}</b>
-                  <span>sources need attention</span>
-                </button>
-                <button onClick={() => go("Library")}>
-                  <b>{state!.sources.length}</b>
-                  <span>journals & notes saved</span>
-                </button>
-              </div>
-            )}
-            {sections.includes("work") && (
-              <>
-                <div className="oa-section-heading">
-                  <h2>Your focus</h2>
-                  <button className="oa-text" onClick={() => manual("project")}>
-                    ＋ Add project or idea
-                  </button>
-                </div>
-                <div className="oa-lanes">
-                  {(["Now", "Next", "Later"] as const).map((lane) => (
-                    <section key={lane}>
-                      <h3>
-                        {lane}
-                        <small>
-                          {work.filter((w) => w.lane === lane).length}
-                        </small>
-                      </h3>
-                      {work
-                        .filter((w) => w.lane === lane)
-                        .slice(0, 2)
-                        .map((w) => {
-                          const next = tasks.find(
-                            (t) => t.parentId === w.id && !t.done,
-                          );
-                          return (
-                            <article className="oa-work-card" key={w.id}>
-                              <span className="oa-eyebrow">{w.kind}</span>
-                              <button
-                                className="oa-title-button"
-                                onClick={() => go("Work", w.id)}
-                              >
-                                {w.title}
-                              </button>
-                              <p>
-                                {next
-                                  ? next.title
-                                  : "Choose the next step when you are ready."}
-                              </p>
-                              <select
-                                aria-label={`Priority for ${w.title}`}
-                                value={w.lane}
-                                onChange={(e) =>
-                                  void act(() =>
-                                    call(`items/${w.id}`, "PATCH", {
-                                      lane: e.target.value,
-                                    }),
-                                  )
-                                }
-                              >
-                                {["Now", "Next", "Later"].map((l) => (
-                                  <option key={l}>{l}</option>
-                                ))}
-                              </select>
-                            </article>
-                          );
-                        })}
-                      {work.filter((w) => w.lane === lane).length > 2 && (
-                        <button className="oa-text" onClick={() => go("Work")}>
-                          Browse all projects & ideas →
-                        </button>
-                      )}
-                      {!work.some((w) => w.lane === lane) && (
-                        <p className="oa-muted">Room to choose your focus.</p>
-                      )}
-                    </section>
-                  ))}
-                </div>
-              </>
-            )}
-            {sections.includes("recent") && (
-              <section>
-                <div className="oa-section-heading">
-                  <h2>Recent journals & notes</h2>
-                  <button className="oa-text" onClick={() => go("Library")}>
-                    See all
-                  </button>
-                </div>
-                {state!.sources.slice(-4).reverse().map(sourceRow)}
-              </section>
-            )}
-            {sections.includes("learnings") && (
-              <section>
-                <h2>Learnings to return to</h2>
-                {confirmed
-                  .filter((i) => i.kind === "learning")
-                  .slice(-3)
-                  .map((i) => (
-                    <div className="oa-record" key={i.id}>
-                      <h3>{i.title}</h3>
-                      <p>{i.description}</p>
-                      {sourceButton(i.sourceId)}
-                    </div>
-                  ))}
-              </section>
-            )}
-          </>
-        )}
-        <details className="oa-customize">
-          <summary>Customize Home</summary>
-          {[
-            ["attention", "Review & processing overview"],
-            ["work", "Now / Next / Later"],
-            ["recent", "Recent journals"],
-            ["learnings", "Recent learnings"],
-          ].map(([key, label]) => (
-            <label className="oa-check" key={key}>
-              <input
-                type="checkbox"
-                checked={sections.includes(key)}
-                onChange={(e) =>
-                  void act(() =>
-                    call("preferences", "PATCH", {
-                      sections: e.target.checked
-                        ? [...sections, key]
-                        : sections.filter((s) => s !== key),
-                    }),
-                  )
-                }
-              />
-              {label}
-            </label>
-          ))}
-        </details>
-      </>
-    );
+    const attention = state!.sources.filter((source) => ["failed", "needs-transcript"].includes(source.status)).length;
+    const processing = state!.sources.filter((source) => ["saved", "transcribing", "analyzing"].includes(source.status)).length;
+    const chosen = work.find((item) => item.id === homeProject) || work[0];
+    const sectionContent: Record<HomeSection, React.ReactNode> = {
+      attention: <section className="oa-home-section" aria-label="Review and processing overview">
+        <div className="oa-summary">
+          <button onClick={() => go("Review")}><b>{proposals.length}</b><span>thoughts to review</span></button>
+          <button onClick={() => go("Buddy")}><b>{state!.links.filter((link) => link.status === "suggested").length}</b><span>connections to consider</span></button>
+          <button onClick={() => go("Batch")}><b>{attention}</b><span>sources need attention · {processing} processing</span></button>
+          <button onClick={() => go("Library")}><b>{state!.sources.length}</b><span>journals & notes saved</span></button>
+        </div>
+      </section>,
+      work: <section className="oa-home-section">
+        <div className="oa-section-heading">
+          <div><h2>Your focus</h2><p className="oa-muted">{work.length} projects & ideas · showing up to 2 per lane</p></div>
+          <button className="oa-text" onClick={() => manual("project")}>＋ Add project or idea</button>
+        </div>
+        <div className="oa-lanes">
+          {(["Now", "Next", "Later"] as const).map((lane) => {
+            const inLane = work.filter((item) => item.lane === lane);
+            return <section key={lane}>
+              <h3>{lane}<small>{inLane.length} total</small></h3>
+              {inLane.slice(0, 2).map((item) => {
+                const next = tasks.find((task) => task.parentId === item.id && !task.done);
+                return <article className="oa-work-card" key={item.id}>
+                  <div className="oa-home-card-top"><span className="oa-eyebrow">{item.kind}</span>
+                    <select disabled={busy} aria-label={`Priority for ${item.title}`} value={item.lane} onChange={(event) => void act(() => call(`items/${item.id}`, "PATCH", { lane: event.target.value }))}>
+                      {["Now", "Next", "Later"].map((value) => <option key={value}>{value}</option>)}
+                    </select>
+                  </div>
+                  <button className="oa-title-button" title={item.title} onClick={() => go("Work", item.id)}>{item.title}</button>
+                  <p title={next?.title}>{next ? next.title : "Choose the next step when you are ready."}</p>
+                </article>;
+              })}
+              {!inLane.length && <p className="oa-muted">Room to choose your focus.</p>}
+              {inLane.length > 2 && <button className="oa-text" onClick={() => go("Work")}>See all {inLane.length} in Projects & ideas →</button>}
+            </section>;
+          })}
+        </div>
+        {!!work.length && <details className="oa-home-context">
+          <summary>Inspect a project or idea here</summary>
+          <label>Project or idea<select value={chosen?.id || ""} onChange={(event) => setHomeProject(event.target.value)}>
+            {work.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select></label>
+          {chosen && <div>
+            <h3>{chosen.title}</h3><p>{chosen.description || "No starting context saved yet."}</p>
+            {chosen.quote && <blockquote>{chosen.quote}</blockquote>}
+            {sourceButton(chosen.sourceId, "Read starting source")}
+            <div className="oa-home-task-list">
+              {tasks.filter((task) => task.parentId === chosen.id && !task.done).slice(0, 3).map((task) => <label className="oa-check" key={task.id}>
+                <input type="checkbox" disabled={busy} checked={task.done} onChange={(event) => void act(() => call(`items/${task.id}`, "PATCH", { done: event.target.checked }))} />{task.title}
+              </label>)}
+              <p className="oa-muted">{tasks.filter((task) => task.parentId === chosen.id && !task.done).length} open tasks · showing up to 3</p>
+            </div>
+            <h3>Related examples</h3>
+            {confirmed.filter((item) => item.kind === "example" && (
+              item.parentId === chosen.id || state!.links.some((link) => link.status === "confirmed" &&
+                ((link.from === chosen.id && link.to === item.id) || (link.to === chosen.id && link.from === item.id)))
+            )).slice(0, 3).map((item) => <article className="oa-record" key={item.id}><h3>{item.title}</h3><p>{item.description}</p>{sourceButton(item.sourceId)}</article>)}
+            <p className="oa-muted">Showing up to 3 explicitly connected examples.</p>
+            <button className="oa-text" onClick={() => go("Work", chosen.id)}>Open project or idea →</button>
+          </div>}
+        </details>}
+      </section>,
+      recent: <section className="oa-home-section"><div className="oa-section-heading"><h2>Recent journals & notes</h2><button className="oa-text" onClick={() => go("Library")}>See all {state!.sources.length}</button></div>
+        <p className="oa-muted">Showing up to 3 most recently saved sources.</p>
+        {state!.sources.slice(-3).reverse().map(sourceRow)}
+        {!state!.sources.length && <p>Import old journals or write a new one to start your library.</p>}
+      </section>,
+      learnings: <section className="oa-home-section"><div className="oa-section-heading"><h2>Learnings to return to</h2><button className="oa-text" onClick={() => go("Learnings")}>See all</button></div>
+        <p className="oa-muted">{confirmed.filter((item) => item.kind === "learning").length} learnings · showing up to 3</p>
+        {confirmed.filter((item) => item.kind === "learning").slice(-3).map((item) => <div className="oa-record" key={item.id}><h3>{item.title}</h3><p>{item.description}</p>{sourceButton(item.sourceId)}</div>)}
+        {!confirmed.some((item) => item.kind === "learning") && <p>Keep a takeaway from a journal, or write one in Learnings.</p>}
+      </section>,
+    };
+    return <div className="oa-home">
+      {heading(state!.preferences.title, "See what needs a decision, then choose where to focus.",
+        <div className="oa-heading-actions"><button onClick={() => setCustomization({ ...state!.preferences })}>Customize Home</button><button className="oa-primary" onClick={() => go("NewJournal")}>Add a journal</button></div>)}
+      {!state!.sources.length && !work.length && <div className="oa-home-start"><p>Your workspace starts with your own thoughts.</p><button className="oa-text" onClick={() => go("Batch")}>Import earlier journals & notes →</button></div>}
+      {sections.map((section) => <div key={section}>{sectionContent[section]}</div>)}
+      {!sections.length && <p>All Home sections are hidden. Choose sections in Customize Home.</p>}
+    </div>;
+  }
+  function customizeDialog() {
+    if (!customization) return null;
+    const names: Record<HomeSection, string> = { attention: "Review & processing overview", work: "Now / Next / Later", recent: "Recent journals & notes", learnings: "Recent learnings" };
+    function move(section: HomeSection, delta: number) {
+      const order = [...customization!.sections];
+      const position = order.indexOf(section), target = position + delta;
+      [order[position], order[target]] = [order[target], order[position]];
+      setCustomization({ ...customization!, sections: order });
+    }
+    return <div className="oa-modal-backdrop">
+      <section ref={customizationDialog} className="oa-modal" role="dialog" aria-modal="true" aria-label="Customize Home" onKeyDown={(event) => {
+        if (event.key === "Escape" && !busy) setCustomization(null);
+        if (event.key === "Tab") {
+          const controls = customizationDialog.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled)");
+          if (!controls?.length) return;
+          const first = controls[0], last = controls[controls.length - 1];
+          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        }
+      }}>
+        <div className="oa-section-heading"><h2>Make room for what matters.</h2><button aria-label="Close customization" disabled={busy} onClick={() => setCustomization(null)}>×</button></div>
+        <form onSubmit={async (event) => { event.preventDefault(); if (await act(() => call("preferences", "PATCH", customization), "Workspace appearance saved.")) setCustomization(null); }}>
+          <label>Home title<input autoFocus required maxLength={120} value={customization.title} onChange={(event) => setCustomization({ ...customization, title: event.target.value })} /></label>
+          <div className="oa-two-col">
+            {(["theme", "width", "density", "sidebar"] as const).map((setting) => <label key={setting}>{({ theme: "Theme", width: "Page width", density: "Row density", sidebar: "Sidebar" })[setting]}
+              <select value={customization[setting]} onChange={(event) => setCustomization({ ...customization, [setting]: event.target.value })}>
+                {({ theme: ["light", "dark", "system"], width: ["wide", "comfortable"], density: ["comfortable", "compact"], sidebar: ["shown", "hidden"] })[setting].map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
+              </select>
+            </label>)}
+          </div>
+          <h3>Home sections</h3><p className="oa-muted">Choose sections, then move visible sections into your preferred order.</p>
+          {[...customization.sections, ...homeSections.filter((section) => !customization.sections.includes(section))].map((section) => {
+            const position = customization.sections.indexOf(section);
+            return <div className="oa-section-choice" key={section}><label className="oa-check"><input type="checkbox" checked={position >= 0} onChange={(event) => setCustomization({ ...customization, sections: event.target.checked ? [...customization.sections, section] : customization.sections.filter((value) => value !== section) })} />{names[section]}</label>
+              {position >= 0 && <div><button type="button" disabled={position === 0} aria-label={`Move ${names[section]} up`} onClick={() => move(section, -1)}>↑</button><button type="button" disabled={position === customization.sections.length - 1} aria-label={`Move ${names[section]} down`} onClick={() => move(section, 1)}>↓</button></div>}
+            </div>;
+          })}
+          {error && <p role="alert" className="oa-error">{error}</p>}
+          <div className="oa-actions"><button className="oa-primary" disabled={busy}>Save appearance</button><button type="button" disabled={busy} onClick={() => setCustomization(defaultPreferences())}>Reset to defaults</button><button type="button" disabled={busy} onClick={() => setCustomization(null)}>Cancel</button></div>
+        </form>
+      </section>
+    </div>;
   }
   function batch() {
     const b =
@@ -1910,25 +1903,27 @@ export default function Organizer() {
       </>
     );
   }
-  function persona() {
+  function persona(direction = false) {
     return (
       <>
         {heading(
-          "What matters to you, as it changes.",
-          "Confirmed beliefs and direction. Earlier wording stays in the history.",
-          <button onClick={() => manual("belief")}>
-            ＋ Add belief or goal
+          direction ? "Choose where you’re headed." : "What matters to you, as it changes.",
+          "Confirmed thoughts. Earlier wording stays in the history.",
+          <button onClick={() => manual(direction ? "goal" : "belief")}>
+            {direction ? "＋ Add goal" : "＋ Add belief"}
           </button>,
         )}
-        <div className="oa-two-col">
+        <div>
+          {!direction &&
           <section>
             <h2>Beliefs, values & frameworks</h2>
             {confirmed.filter((i) => i.kind === "belief").map(itemCard)}
-          </section>
+          </section>}
+          {direction &&
           <section>
             <h2>Direction & goals</h2>
             {confirmed.filter((i) => i.kind === "goal").map(itemCard)}
-          </section>
+          </section>}
         </div>
       </>
     );
@@ -1941,6 +1936,7 @@ export default function Organizer() {
           "Originals and decisions survive a restart. External services are configured separately.",
         )}
         <div className="oa-settings">
+          <div><h2>Workspace appearance</h2><p>Choose Home sections, title, theme, width, density and sidebar.</p><button onClick={() => setCustomization({ ...state!.preferences })}>Customize workspace</button></div>
           <div>
             <h2>Journal analysis</h2>
             <span className="oa-badge">
@@ -2176,16 +2172,21 @@ export default function Organizer() {
       Buddy: buddy,
       Achievements: achievements,
       Morning: morning,
-      Persona: persona,
+      Persona: () => persona(),
+      Direction: () => persona(true),
+      Ask: () => <>{heading("Ask about your thoughts.", "Personalized answers are not connected yet.")}{empty("Your saved sources remain available.", "Use Insights to search existing knowledge, or browse your journals and notes.", <button onClick={() => go("Insights")}>Open search & Insights</button>)}</>,
       Settings: settings,
     } as Record<string, () => React.ReactNode>
   )[view];
   return (
-    <div className="oa-root">
+    <div className={`oa-root oa-density-${state.preferences.density} oa-width-${state.preferences.width}`} data-theme={state.preferences.theme}>
       <header className="oa-topbar">
         <button
           className="oa-menu-button"
+          data-sidebar={state.preferences.sidebar}
           aria-label="Toggle sidebar"
+          aria-expanded={menu}
+          aria-controls="workspace-navigation"
           onClick={() => setMenu(!menu)}
         >
           ☰
@@ -2195,8 +2196,9 @@ export default function Organizer() {
         </button>
         <span className="oa-muted">Saved on this computer</span>
       </header>
-      <div className="oa-app">
-        <aside className={"oa-sidebar " + (menu ? "open" : "")}>
+      <div className={`oa-app ${state.preferences.sidebar === "hidden" ? "oa-sidebar-hidden" : ""}`}>
+        {menu && <button className="oa-nav-dismiss" aria-label="Close sidebar" onClick={() => setMenu(false)} />}
+        <aside id="workspace-navigation" className={"oa-sidebar " + (menu ? "open" : "")}>
           <nav aria-label="Pages">
             {navigation.map(([key, icon, label]) => (
               <a
@@ -2205,6 +2207,7 @@ export default function Organizer() {
                 className={view === key ? "selected" : ""}
                 aria-current={view === key ? "page" : undefined}
                 onClick={(e) => {
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                   e.preventDefault();
                   go(key);
                 }}
@@ -2225,7 +2228,7 @@ export default function Organizer() {
             Choose what to keep.
           </p>
         </aside>
-        <main className="oa-main">
+        <main className={`oa-main ${view === "Home" ? "oa-home-main" : ""}`}>
           {error && (
             <div role="alert" className="oa-error">
               {error}
@@ -2257,6 +2260,7 @@ export default function Organizer() {
         </main>
       </div>
       {itemForm()}
+      {customizeDialog()}
       {sourceModal && (
         <div className="oa-modal-backdrop" onClick={() => setSourceModal(null)}>
           <section
