@@ -90,6 +90,7 @@ export type Workspace = {
   batches: Batch[];
   preferences: { sections: string[] };
   revision: number;
+  recreations?: import("./images").Recreation[];
 };
 export const emptyWorkspace = (): Workspace => ({
   version: 1,
