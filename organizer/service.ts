@@ -514,10 +514,15 @@ export class Organizer {
         done: false,
         hidden: false,
         topic: patch.topic || "",
+        currentState: patch.currentState,
+        outcome: patch.outcome,
+        motivation: patch.motivation,
+        nextTaskId: patch.nextTaskId || undefined,
         createdAt: now(),
         history: [],
       };
       this.validParent(item, s);
+      this.validWork(item, s);
       knowledgeFields(item, patch, s);
       if(item.kind === "example" && item.sourceId){
         const prior=s.items.find(i=>i.kind==="example" && i.sourceId===item.sourceId && i.quote===item.quote && i.status==="confirmed");
@@ -560,6 +565,18 @@ export class Organizer {
       parentId = state.items.find((i) => i.id === parentId)?.parentId;
     }
   }
+  private validWork(item: Item, state: Workspace) {
+    if (!["Now", "Next", "Later"].includes(item.lane) ||
+      typeof item.done !== "boolean" || typeof item.hidden !== "boolean")
+      throw new InputError("Choose a valid focus lane and task state.");
+    for (const key of ["currentState", "outcome", "motivation"] as const)
+      if (item[key] !== undefined && typeof item[key] !== "string")
+        throw new InputError("Project progress and motivation must be text.");
+    if (item.nextTaskId &&
+      (!["project", "idea"].includes(item.kind) ||
+        !state.items.some(task => task.id === item.nextTaskId && task.kind === "task" && task.status === "confirmed" && task.parentId === item.id && !task.done)))
+      throw new InputError("Choose an unfinished task belonging to this project or idea.");
+  }
   editItem(itemId: string, patch: Partial<Item>) {
     return this.store.update((s) => {
       const item = s.items.find((i) => i.id === itemId);
@@ -576,6 +593,10 @@ export class Organizer {
         "done",
         "hidden",
         "topic",
+        "currentState",
+        "outcome",
+        "motivation",
+        "nextTaskId",
       ] as const)
         if (patch[key] !== undefined) (updated as any)[key] = patch[key];
       if (
@@ -586,11 +607,11 @@ export class Organizer {
       )
         throw new InputError("Invalid item details.");
       if (
-        !["project", "idea"].includes(updated.kind) &&
+        (!["project", "idea"].includes(updated.kind) || updated.status !== "confirmed") &&
         s.items.some((i) => i.parentId === item.id && i.status === "confirmed")
       )
         throw new InputError(
-          "Move this project’s child items before changing its category.",
+          "Move this project’s child items before changing its category or review state.",
         );
       if (updated.status === "confirmed") {
         if (updated.kind === "context")
@@ -605,6 +626,7 @@ export class Organizer {
         )
           throw new InputError("Finish reflection before approving work.");
       }
+      this.validWork(updated, s);
       const citedSource = s.sources.find((x) => x.id === updated.sourceId);
       if (
         updated.status === "confirmed" &&
@@ -617,15 +639,17 @@ export class Organizer {
         throw new InputError(
           "The source transcript changed. Save a new thought from its corrected passage.",
         );
-      if (
-        item.status === "confirmed" &&
-        (updated.title !== item.title ||
-          updated.description !== item.description)
-      )
+      if (item.status === "confirmed" && JSON.stringify(updated) !== JSON.stringify(item)) {
+        const { history, ...previous } = item;
         updated.history = [
-          ...item.history,
-          { title: item.title, description: item.description, at: now() },
+          ...history,
+          { ...previous, at: now() },
         ];
+      }
+      for (const parent of s.items)
+        if (parent.nextTaskId === item.id &&
+          (updated.parentId !== parent.id || updated.kind !== "task" || updated.status !== "confirmed" || updated.done))
+          parent.nextTaskId = undefined;
       Object.assign(item, updated);
       return item;
     });

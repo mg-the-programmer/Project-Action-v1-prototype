@@ -157,3 +157,12 @@ test("promoting a reviewed idea does not make its old suggestion return on reana
   expect(state.items).toHaveLength(1);
   expect(state.items[0]).toMatchObject({ id: item.id, kind: "project", status: "confirmed", title: "Ship the orchard map" });
 });
+
+test("a knowledge connection cannot borrow an unrelated passage from the same source", async () => {
+  let learningId = "";
+  const { application } = setup(async (sources, context) => ({ items: [], links: context.length ? [{ from: sources[0].id, to: learningId, label: "Supposed lesson", reason: "This passage may relate to your lesson.", fromQuote: sources[0].text, toQuote: "I enjoyed the seaside holiday." }] : [] }));
+  const old = await upload(application, "Map the orchard inventory first. I enjoyed the seaside holiday.");
+  learningId = (await api(application, "items", "POST", { kind: "learning", title: "Map first", sourceId: old.id, quote: "Map the orchard inventory first." })).body.id;
+  await upload(application, "I am mapping orchard inventory.");
+  expect((await api(application, "workspace")).body.links).toHaveLength(0);
+});
