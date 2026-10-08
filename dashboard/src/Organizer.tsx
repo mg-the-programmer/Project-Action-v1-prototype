@@ -10,6 +10,7 @@ import {
 } from "./organizer-api";
 import { defaultPreferences, homeSections, kinds, passageStart, type HomeSection, type Preferences } from "../../organizer/model";
 import { LegacyDashboard } from "./App";
+import { WorkspaceBackup } from "./WorkspaceBackup";
 import "./Organizer.css";
 
 const labels: Record<string, string> = {
@@ -1975,17 +1976,7 @@ export default function Organizer() {
             </p>
             <button onClick={() => go("Batch")}>Import notes</button>
           </div>
-          <div>
-            <h2>Workspace backup</h2>
-            <p>
-              Saved locally in the project’s private data folder, including
-              original audio. Export the organization data below; copy the
-              complete private data folder when making a full backup.
-            </p>
-            <a className="oa-button" href="/api/export" download>
-              Export workspace data
-            </a>
-          </div>
+          <WorkspaceBackup state={state!} refreshed={refresh} />
         </div>
       </>
     );
