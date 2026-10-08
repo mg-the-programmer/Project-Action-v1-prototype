@@ -802,6 +802,7 @@
 .oa-topic-picker { margin: 18px 0; border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
 .oa-topic-picker legend { color: var(--soft); font-size: 12px; padding: 0 5px; }
 .oa-topic-picker .oa-check { margin: 8px 0; }
+.oa-clip { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 18px; }
 .oa-settings > div {
   padding: 25px 0;
   border-bottom: 1px solid var(--line);

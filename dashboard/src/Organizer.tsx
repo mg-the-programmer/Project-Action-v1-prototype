@@ -12,6 +12,7 @@ import { defaultPreferences, homeSections, kinds, passageStart, type HomeSection
 import { LegacyDashboard } from "./App";
 import { WorkspaceBackup } from "./WorkspaceBackup";
 import { MemoryRecreations } from "./MemoryRecreations";
+import { SourceEvidence } from "./SourceEvidence";
 import "./Organizer.css";
 
 const labels: Record<string, string> = {
@@ -81,6 +82,8 @@ export default function Organizer() {
     [modal, setModal] = useState<Partial<Item> | null>(null),
     [ignore, setIgnore] = useState<Connection | null>(null);
   const [sourceModal, setSourceModal] = useState<Source | null>(null);
+  const [readerVersion, setReaderVersion] = useState(Number(params.get("version")) || undefined);
+  const [modalVersion, setModalVersion] = useState<number>();
   const [graphZoom, setGraphZoom] = useState(1),
     [graphType, setGraphType] = useState("all");
   const [captureThread, setCaptureThread] = useState(
@@ -141,6 +144,7 @@ export default function Organizer() {
       const p = new URLSearchParams(location.search);
       setView(p.get("view") || "Home");
       setSelected(p.get("id") || "");
+      setReaderVersion(Number(p.get("version")) || undefined);
       setCaptureThread(p.get("thread") || "");
       if (p.get("view") === "Review") setFilter("all");
       if (p.get("view") === "Work") setFilter("project");
@@ -157,10 +161,11 @@ export default function Organizer() {
     setRecordedUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [recorded]);
-  function go(page: string, item = "", thread = captureThread) {
+  function go(page: string, item = "", thread = captureThread, version?: number) {
     if (page !== "NewJournal") clearCapture();
     setView(page);
     setSelected(item);
+    setReaderVersion(version);
     setQuery("");
     if (page === "Review") setFilter("all");
     if (page === "Work") setFilter("project");
@@ -171,6 +176,7 @@ export default function Organizer() {
     url.search = "";
     url.searchParams.set("view", page);
     if (item) url.searchParams.set("id", item);
+    if (version) url.searchParams.set("version", String(version));
     if (page === "NewJournal") {
       setCaptureThread(thread);
       if (thread) url.searchParams.set("thread", thread);
@@ -199,13 +205,13 @@ export default function Organizer() {
   const work = confirmed.filter((i) => ["project", "idea"].includes(i.kind));
   const tasks = confirmed.filter((i) => i.kind === "task");
   const sourceById = (id?: string) => state?.sources.find((s) => s.id === id);
-  const sourceButton = (id?: string, label = "Read original source") =>
+  const sourceButton = (id?: string, label = "Read original source", version?: number) =>
     id ? (
       <button
         className="oa-text"
         onClick={() => {
           const s = sourceById(id);
-          if (s) setSourceModal(s);
+          if (s) { setSourceModal(s); setModalVersion(version); }
         }}
       >
         {label} ↗
@@ -1083,7 +1089,7 @@ export default function Organizer() {
         {i.kind === "example" && <><p><strong>Experience:</strong> {i.event || "No additional event details saved."}</p>{i.meaning && <p><strong>Meaning:</strong> {i.meaning}</p>}{i.lesson && <p><strong>Lesson:</strong> {i.lesson}</p>}<p className="oa-muted">Event date: {i.eventDate || "unknown"} · Saved {date(i.createdAt)} · {i.reuseEligible === false ? "Excluded from assistance" : "Eligible for relevant assistance"}</p></>}
         {!!i.topicIds?.length && <p className="oa-muted">Topics: {i.topicIds.map((id) => state!.topics?.find((topic) => topic.id === id)?.title).filter(Boolean).join(" · ")}</p>}
         <div className="oa-actions">
-          {sourceButton(i.sourceId)}
+          {sourceButton(i.sourceId, "Read original source", i.sourceVersion)}
           <button className="oa-text" onClick={() => setModal(i)}>
             Edit
           </button>
@@ -1309,11 +1315,7 @@ export default function Organizer() {
         <div className="oa-reader-layout">
           <article>
             <span className="oa-badge">{statusLabel(source.status)}</span>
-            {source.audioFile && <audio controls src={audio(source)} />}
-            <div className="oa-original">
-              {source.text ||
-                "No transcript yet. Your original recording is available above."}
-            </div>
+            <SourceEvidence key={source.id} source={source} version={readerVersion} chooseVersion={(version) => go("Library", source.id, captureThread, version)} canClip={!source.threadId || state!.threads.find((thread) => thread.id === source.threadId)?.status === "finished"} clip={(quote) => setModal({ kind: "example", sourceId: source.id, sourceVersion: source.sourceVersion || 1, quote, title: "", description: "", lane: "Later", reuseEligible: true })} />
             {source.error && (
               <div className="oa-warning">
                 {source.error}
@@ -1331,7 +1333,7 @@ export default function Organizer() {
               </div>
             )}
             <details>
-              <summary>Correct title or add transcript</summary>
+              <summary>{source.type === "note" ? "Correct local title" : "Correct title or add transcript"}</summary>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -1340,7 +1342,7 @@ export default function Organizer() {
                     () =>
                       call(`sources/${source.id}`, "PATCH", {
                         title: f.get("title"),
-                        text: f.get("text"),
+                        ...(source.type === "note" ? {} : { text: f.get("text") }),
                       }),
                     "Source updated.",
                   ).then((ok) => {
@@ -1356,7 +1358,7 @@ export default function Organizer() {
                     defaultValue={source.title}
                   />
                 </label>
-                <label>
+                {source.type !== "note" && <label>
                   Original transcript
                   <textarea
                     key={source.id + "text"}
@@ -1364,7 +1366,7 @@ export default function Organizer() {
                     rows={8}
                     defaultValue={source.text}
                   />
-                </label>
+                </label>}
                 <p className="oa-muted">
                   Text supporting confirmed knowledge is preserved. Use a
                   follow-up to record a changed view.
@@ -1373,16 +1375,6 @@ export default function Organizer() {
               </form>
             </details>
             <div className="oa-actions">
-              <button
-                disabled={
-                  !!source.threadId &&
-                  state!.threads.find((t) => t.id === source.threadId)
-                    ?.status !== "finished"
-                }
-                onClick={() => manual("example", source)}
-              >
-                Save a passage as an example
-              </button>
               <button onClick={() => go("Graph", source.id)}>
                 Explore connections
               </button>
@@ -1398,19 +1390,22 @@ export default function Organizer() {
             </div>
           </article>
           <aside className="oa-context">
-            <h2>Related journals & notes</h2>
+            <h2>References</h2>
             {links.map((l) => {
               const other = sourceById(l.from === source.id ? l.to : l.from);
+              const otherId = l.from === source.id ? l.to : l.from;
+              const thought = state!.items.find((item) => item.id === otherId);
+              const owner = thought?.kind === "belief" ? "Persona" : thought?.kind === "goal" ? "Direction" : thought?.kind === "example" ? "Examples" : thought?.kind === "learning" ? "Learnings" : "Work";
               return (
                 <article className="oa-reference" key={l.id}>
                   <span className="oa-badge">{l.status}</span>
                   <button
                     className="oa-title-button"
                     onClick={() =>
-                      other ? go("Library", other.id) : go("Work", l.to)
+                      other ? go("Library", other.id) : thought && ["project", "idea"].includes(thought.kind) ? go("Work", thought.id) : thought ? setModal(thought) : go(owner, otherId)
                     }
                   >
-                    {other?.title || l.label}
+                    {other?.title || thought?.title || l.label}
                   </button>
                   <p>{l.reason}</p>
                   {(l.from === source.id ? l.toQuote : l.fromQuote) && (
@@ -2223,15 +2218,10 @@ export default function Organizer() {
                 ×
               </button>
             </div>
-            {sourceModal.audioFile && (
-              <audio controls src={audio(sourceModal)} />
-            )}
-            <div className="oa-original">
-              {sourceModal.text || "No transcript supplied."}
-            </div>
+            <SourceEvidence key={sourceModal.id} source={sourceModal} version={modalVersion} chooseVersion={setModalVersion} />
             <button
               onClick={() => {
-                go("Library", sourceModal.id);
+                go("Library", sourceModal.id, captureThread, modalVersion);
                 setSourceModal(null);
               }}
             >
