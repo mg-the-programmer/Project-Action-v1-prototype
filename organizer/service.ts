@@ -365,7 +365,7 @@ export class Organizer {
         if (x) {
           const failedStage = x.status;
           x.status = "failed";
-          x.error = failedStage === "transcribing"
+          x.error = error instanceof InputError ? error.message : failedStage === "transcribing"
             ? "Transcription could not complete. Your recording is saved; check transcription configuration, retry, or add a transcript."
             : "Analysis could not complete. Your source is saved; check analysis configuration, retry, or organize manually.";
         }
