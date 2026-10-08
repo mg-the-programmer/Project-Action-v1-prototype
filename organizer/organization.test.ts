@@ -21,3 +21,19 @@ test("a reviewed recall cue and direct clip keep supported timing; partial histo
  expect((await api(app,"baseline","PATCH",{ready:true})).body.ready).toBe(true);
  expect((await api(app,"threads","POST",{title:"New reflection with partial history"})).status).toBe(201);
 });
+test("manual connections include topic identities and retain wording history through edit, removal and restoration",async()=>{
+ const app=setup();
+ const project=(await api(app,"items","POST",{kind:"project",title:"Orchard planning"})).body;
+ const topic=(await api(app,"topics","POST",{title:"Gardening"})).body;
+ const connection=await api(app,"links","POST",{from:project.id,to:topic.id,label:"Applies learning"});
+ expect(connection.status).toBe(201);
+ expect(connection.body.origin).toBe("user");
+ const edited=await api(app,`links/${connection.body.id}`,"PATCH",{label:"Practices gardening",reason:"My project applies the topic"});
+ expect(edited.body.label).toBe("Practices gardening");
+ expect(edited.body.history[0].label).toBe("Applies learning");
+ const removed=await api(app,`links/${connection.body.id}`,"PATCH",{status:"irrelevant",comment:"I removed this relationship from my graph"});
+ expect(removed.body.status).toBe("irrelevant");
+ const restored=await api(app,`links/${connection.body.id}`,"PATCH",{status:"confirmed",comment:"Relevant again"});
+ expect(restored.body.comments).toHaveLength(2);
+ expect((await api(app,"links","POST",{from:project.id,to:"missing",label:"Unsupported"})).status).toBe(400);
+});

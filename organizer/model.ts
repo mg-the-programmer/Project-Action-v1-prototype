@@ -81,6 +81,8 @@ export type Item = {
   history: (Partial<Omit<Item, "history">> & { title: string; description: string; at: string })[];
 };
 export type Connection = {
+  origin?: "user" | "ai";
+  history?: {label:string;reason:string;status:string;at:string}[];
   id: string;
   from: string;
   to: string;

@@ -175,7 +175,7 @@ export function createApplication(
       match = path.match(/^\/api\/links\/([\w-]+)$/);
       if (match && request.method === "PATCH") {
         const b = await request.json();
-        return json(app.reviewLink(match[1], b.status, b.comment));
+        return json(app.editLink(match[1], b));
       }
       if (path === "/api/preferences" && request.method === "PATCH") {
         const b = await request.json();
