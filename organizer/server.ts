@@ -7,17 +7,20 @@ import { homeSections, now } from "./model";
 import { Images, ConfiguredImages, type ImageProvider } from "./images";
 import { completeBackup, restoreBackup } from "./backup";
 import { Knowledge } from "./knowledge";
+import { Memory, ConfiguredMemory, type MemoryProvider } from "./memory";
 
 const root = resolve(import.meta.dir, "..");
 export function createApplication(
   directory = join(root, ".local", "organizer"),
   providers: Providers = new ConfiguredProviders(),
-  options: { images?: ImageProvider } = {},
+  options: { images?: ImageProvider; memory?: MemoryProvider } = {},
 ) {
   const store = new Store(directory),
     app = new Organizer(store, providers);
   const images = new Images(store, app, options.images || new ConfiguredImages());
   const knowledge = new Knowledge(store);
+  const memory = new Memory(store, options.memory || (providers instanceof ConfiguredProviders ? new ConfiguredMemory() : {configured:false,rank:async()=>[]}));
+  app.memory = memory;
   const json = (value: unknown, status = 200) =>
     Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
   async function fetchRequest(request: Request): Promise<Response> {
@@ -137,6 +140,8 @@ export function createApplication(
       if (path === "/api/items" && request.method === "POST")
         return json(app.addItem(await request.json()), 201);
       if(path === "/api/topics" && request.method === "POST")return json(knowledge.saveTopic(await request.json()),201);
+      if(path === "/api/context" && request.method === "GET")return json(await memory.context(url.searchParams.get("query")));
+      if(path === "/api/ask" && request.method === "POST")return json(await memory.ask((await request.json()).question));
       const topicMatch=path.match(/^\/api\/topics\/([\w-]+)$/);
       if(topicMatch && request.method === "PATCH")return json(knowledge.saveTopic(await request.json(),topicMatch[1]));
       match = path.match(/^\/api\/items\/([\w-]+)$/);

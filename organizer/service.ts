@@ -12,6 +12,7 @@ import {
 } from "./model";
 import { validateAnalysis, type Providers } from "./providers";
 import { knowledgeFields } from "./knowledge";
+import { eligibleItems, type Memory } from "./memory";
 import { endpointEvidence, endpointSource, evidenceSource } from "./evidence";
 
 export class InputError extends Error {
@@ -23,6 +24,7 @@ export class InputError extends Error {
   }
 }
 export class Organizer {
+  memory?: Memory;
   private jobs = new Set<string>();
   private pending: (() => Promise<void>)[] = [];
   private active = 0;
@@ -339,12 +341,12 @@ export class Organizer {
       const current = source.threadId
         ? state.sources.filter((s) => s.threadId === source.threadId && s.text)
         : [source];
-      const context = findRelated(state, current);
+      const context = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
       const mode = source.origin === "current" ? "recall" : "organize";
       const raw = await this.providers.analyze(
         current,
         context,
-        state.items,
+        eligibleItems(state),
         mode,
         state.links,
       );
@@ -452,11 +454,11 @@ export class Organizer {
       try {
         const state = this.store.read(),
           current = state.sources.filter((s) => s.threadId === threadId),
-          context = findRelated(state, current);
+          context = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
         const raw = await this.providers.analyze(
           current,
           context,
-          state.items,
+          eligibleItems(state),
           "organize",
           state.links,
         );
