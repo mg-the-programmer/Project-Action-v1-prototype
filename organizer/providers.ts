@@ -79,6 +79,7 @@ Items: {kind: project|idea|learning|question|example|task|belief|goal|achievemen
             sources: sources.map((s) => ({
               id: s.id,
               title: s.title,
+              promptedBy: s.promptedBy,
               text: s.text.slice(0, 60000),
             })),
             earlierSources: context.map((s) => ({
