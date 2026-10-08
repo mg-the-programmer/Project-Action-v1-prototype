@@ -694,10 +694,11 @@ export class Organizer {
     });
   }
   addLink(from: string, to: string, label: string) {
+    if(typeof from!=="string" || typeof to!=="string" || typeof label!=="string")throw new InputError("Choose saved thoughts and a relationship label.");
     return this.store.update((s) => {
       const exists = (x: string) =>
         s.sources.some((a) => a.id === x) ||
-        s.items.some((i) => i.id === x && i.status === "confirmed");
+        s.items.some((i) => i.id === x && i.status === "confirmed") || s.topics?.some(topic=>topic.id===x);
       if (from === to || !exists(from) || !exists(to) || !label.trim())
         throw new InputError(
           "Choose two different saved thoughts and describe the connection.",
@@ -711,6 +712,7 @@ export class Organizer {
         id: id(),
         from,
         to,
+        origin: "user" as const,
         label,
         reason: "Connected by you.",
         fromQuote: "",
@@ -746,6 +748,25 @@ export class Organizer {
       if (comment?.trim())
         link.comments.push({ text: comment.trim(), at: now() });
       return link;
+    });
+  }
+  editLink(linkId:string,patch:{status?:string;comment?:string;label?:string;reason?:string}){
+    const link=this.store.read().links.find(l=>l.id===linkId);
+    if(!link)throw new InputError("Connection not found.",404);
+    if(patch.label!==undefined && (typeof patch.label!=="string" || !patch.label.trim() || patch.label.length>300))throw new InputError("Describe the relationship in up to 300 characters.");
+    if(patch.reason!==undefined && (typeof patch.reason!=="string" || !patch.reason.trim() || patch.reason.length>20000))throw new InputError("Explain why this relationship matters.");
+    if(patch.comment!==undefined && typeof patch.comment!=="string")throw new InputError("Comments must be text.");
+    // Validate the entire proposed edit before saving its review decision.
+    const status=patch.status || link.status;
+    const reviewed=this.reviewLink(linkId,status,patch.comment);
+    return this.store.update(s=>{
+      const changed=s.links.find(l=>l.id===linkId)!;
+      if(patch.label!==undefined || patch.reason!==undefined || status!==link.status){
+        (changed.history ||= []).push({label:link.label,reason:link.reason,status:link.status,at:now()});
+        if(patch.label!==undefined)changed.label=patch.label.trim();
+        if(patch.reason!==undefined)changed.reason=patch.reason.trim();
+      }
+      return changed;
     });
   }
 }

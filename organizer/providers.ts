@@ -295,6 +295,7 @@ export function validateAnalysis(
     if (links.some((l) => l.id === key))
       continue;
     links.push({
+      origin: "ai",
       id: key,
       from: from.id,
       to: toId,
