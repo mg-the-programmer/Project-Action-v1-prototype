@@ -15,7 +15,7 @@ export function eligibleSources(state:Workspace):Source[]{
   return state.sources.filter(s=>s.text.trim()).map(source=>{
     let text=source.text;
     for(const quote of exclusions)text=text.split(quote).join("[Memory withheld from assistance]");
-    return {...source,text,segments:source.segments.filter(segment=>!exclusions.some(quote=>quote.includes(segment.text.trim()) || segment.text.includes(quote))),versions:undefined};
+    return {...source,text,contextDigest:Bun.hash(JSON.stringify([source.text,source.segments])).toString(),segments:source.segments.filter(segment=>!exclusions.some(quote=>quote.includes(segment.text.trim()) || segment.text.includes(quote))),versions:undefined};
   });
 }
 const lexical=(query:string,candidates:Candidate[])=>{

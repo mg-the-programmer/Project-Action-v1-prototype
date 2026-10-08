@@ -44,3 +44,25 @@ test("Ask and portable memory exclude hidden source passages while retaining a r
  await api(app,`items/${example.id}`,"PATCH",{hidden:false});
  expect((await api(app,"context?query=orchard%20picnic")).body.items.map((i:any)=>i.id)).toContain(example.id);
 });
+test("semantic recall considers more than eight sources and excludes a hidden example without rejecting remaining evidence",async()=>{
+ const dir=mkdtempSync(join(tmpdir(),"action-semantic-"));dirs.push(dir);
+ const providers={configured:true,transcribe:async()=>({text:"",segments:[]}),analyze:async(sources:any[],context:any[],_items:any[],mode:string)=>({items:[],links:mode==="recall" && context.length?[{from:sources[0].id,to:context[0].id,label:"Developing a gardening lesson",reason:"Remember your tomato watering lesson?",fromQuote:sources[0].text,toQuote:"Watering plants daily improved the tomato harvest."}]:[]})};
+ const app=createApplication(dir,providers,{memory:{configured:true,rank:async(_query,candidates)=>candidates.filter(c=>c.text.includes("tomato harvest")).map(c=>({id:c.id,score:0.9}))}});apps.push(app);
+ for(let n=0;n<12;n++){
+  const upload=new FormData();upload.set("mode","historical");upload.append("files",new File([n===0?"The private orchard picnic.\nWatering plants daily improved the tomato harvest.":`Unrelated telescope observation ${n}.`],`history-${n}.txt`));
+  await app.fetch(new Request("http://127.0.0.1:3011/api/upload",{method:"POST",body:upload}));
+ }
+ await app.app.idle();
+ const older=(await api(app,"workspace")).body.sources[0];
+ const example=(await api(app,"items","POST",{kind:"example",title:"Private picnic",sourceId:older.id,quote:"The private orchard picnic."})).body;
+ await api(app,`items/${example.id}`,"PATCH",{reuseEligible:false});
+ const thread=(await api(app,"threads","POST",{title:"Tamil gardening reflection"})).body;
+ const current=new FormData();current.set("mode","current");current.set("threadId",thread.id);current.set("text","தினமும் செடிகளுக்கு தண்ணீர் ஊற்றுவது நல்லது.");
+ const saved=await app.fetch(new Request("http://127.0.0.1:3011/api/upload",{method:"POST",body:current}));
+ const source=(await saved.json() as any).sources[0];await app.app.idle();
+ const state=(await api(app,"workspace")).body;
+ expect(state.sources.find((s:any)=>s.id===source.id).status).toBe("ready");
+ expect(state.links[0].to).toBe(older.id);
+ expect(state.links[0].toQuote).toBe("Watering plants daily improved the tomato harvest.");
+ expect((await api(app,"context?query=watering")).body.coverage.method).toBe("semantic memory");
+});
