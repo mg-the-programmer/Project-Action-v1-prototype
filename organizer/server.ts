@@ -64,6 +64,16 @@ export function createApplication(
           201,
         );
       }
+      if (path === "/api/sources/search" && request.method === "GET") {
+        const terms = (url.searchParams.get("q") || "").trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
+        const type = url.searchParams.get("type");
+        if (type && !["note", "journal"].includes(type)) throw new InputError("Choose notes or journals as the source type.");
+        const sources = store.read().sources.filter((source) => {
+          const content = `${source.title}\n${source.text}`.toLocaleLowerCase();
+          return (!type || source.type === type) && terms.every((term) => content.includes(term));
+        }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        return json({ sources, total: sources.length, search: "local-text" });
+      }
       const momentMatch = path.match(/^\/api\/moments\/([\w-]+)\/recreate$/);
       if(momentMatch && request.method === "POST") {
         const body = await request.json();
@@ -76,7 +86,9 @@ export function createApplication(
         const source = app.source(match[1]);
         if (!match[2] && request.method === "GET") return json(source);
         if (["original", "transcript"].includes(match[2]) && request.method === "GET") {
-          const name = match[2] === "transcript" ? source.transcriptFile : source.originalFile;
+          const version = url.searchParams.get("version");
+          const original = version && Number(version) !== (source.sourceVersion || 1) ? source.versions?.find((snapshot) => snapshot.version === Number(version))?.originalFile : source.originalFile;
+          const name = match[2] === "transcript" ? source.transcriptFile : original;
           if (!name) return json({ detail: "No original file was supplied for this source." }, 404);
           if (basename(name) !== name) return json({ detail: "Invalid original file reference." }, 404);
           const file = Bun.file(join(directory, "originals", name));
