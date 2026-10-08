@@ -12,6 +12,7 @@ import {
 } from "./model";
 import { validateAnalysis, type Providers } from "./providers";
 import { knowledgeFields } from "./knowledge";
+import { directionFields } from "./direction";
 import { eligibleItems, type Memory } from "./memory";
 import { endpointEvidence, endpointSource, evidenceSource } from "./evidence";
 import { knownSourceDate, markdownIdentity, markdownTitle } from "./markdown";
@@ -557,6 +558,7 @@ export class Organizer {
       this.validParent(item, s);
       this.validWork(item, s);
       knowledgeFields(item, patch, s);
+      directionFields(item, patch, s);
       if(item.kind === "example" && item.sourceId){
         const prior=s.items.find(i=>i.kind==="example" && i.sourceId===item.sourceId && i.quote===item.quote && i.status==="confirmed");
         if(prior)return prior;
@@ -632,6 +634,7 @@ export class Organizer {
         "nextTaskId",
       ] as const)
         if (patch[key] !== undefined) (updated as any)[key] = patch[key];
+      directionFields(updated, patch, s);
       if (
         !updated.title.trim() ||
         ![...kinds, "context"].includes(updated.kind) ||

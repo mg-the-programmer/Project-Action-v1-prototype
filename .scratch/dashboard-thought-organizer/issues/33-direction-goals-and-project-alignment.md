@@ -1,6 +1,6 @@
 # 33: Direction, goals and project alignment
 
-Status: ready-for-agent
+Status: claimed
 Grouped plan: 08
 Spec: ../spec.md
 
@@ -29,4 +29,6 @@ Blocked by: 30
 ## Comments
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
+
+- 2026-10-09 backend evidence: Direction record subtypes, goal current state/outcome/finish criteria, confirmed goal links and Persona type/theme/Direction links persist. Confirmed revisions retain complete prior fields, evidence and known event dates. Invalid/dismissed goal targets are refused; exploration can stay unaligned. AI Direction/alignment fields remain source-backed suggestions until owner review; confirmed Direction appears through the shared context API. Three journeys in `organizer/direction-api.test.ts` pass; all 37 organizer tests pass with 261 assertions and organizer TypeScript checks pass. Direction/Persona UI and rendered browser verification remain pending; this slice stays claimed.
 

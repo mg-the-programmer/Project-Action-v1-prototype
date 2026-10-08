@@ -74,6 +74,12 @@ export type Item = {
   outcome?: string;
   motivation?: string;
   nextTaskId?: string;
+  directionType?: "mission" | "goal" | "strategy" | "challenge" | "narrative";
+  finishCriteria?: string;
+  goalIds?: string[];
+  personaType?: "belief" | "value" | "framework";
+  theme?: string;
+  directionIds?: string[];
   createdAt: string;
   start?: number;
   history: (Partial<Omit<Item, "history">> & { title: string; description: string; at: string })[];
