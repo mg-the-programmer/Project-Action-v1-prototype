@@ -1,6 +1,6 @@
 # 31: Finish reflection and organize work
 
-Status: ready-for-agent
+Status: claimed
 Grouped plan: 06
 Spec: ../spec.md
 
@@ -29,4 +29,6 @@ Blocked by: 30, 36
 ## Comments
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
+
+- 2026-10-09 backend evidence: finishing synthesizes all eligible thread sources, retains exact mixed-language quotations and vague fragments as Needs context, and leaves proposals awaiting review. Provider exceptions expose safe manual/retry guidance without raw exception details. Reopening preserves approved work and permits its completion while further reflection continues. Reopened synthesis respects hidden current-source passages and rejects artificial withholding markers as original quotations. Three journeys in `organizer/finish-api.test.ts` pass; all 49 organizer tests pass with 327 assertions and organizer TypeScript checks pass. Rendered review/recording acceptance remains pending; this slice stays claimed.
 
