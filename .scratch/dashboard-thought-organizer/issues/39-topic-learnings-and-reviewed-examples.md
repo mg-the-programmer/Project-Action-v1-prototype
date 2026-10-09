@@ -1,6 +1,6 @@
 # 39: Topic learnings and reviewed examples
 
-Status: ready-for-agent
+Status: claimed
 Grouped plan: 14
 Spec: ../spec.md
 
@@ -14,9 +14,9 @@ Blocked by: 31, 38
 
 #### Organize learnings and examples by curated topic
 
-- [ ] Topics have stable editable identities distinct from analytics labels; existing topic strings migrate without losing content.
-- [ ] Direct takeaways/examples save immediately in separate sections and persist.
-- [ ] Link/unlink one example across several topics without copying or deleting the shared record.
+- [x] Topics have stable editable identities distinct from analytics labels; existing topic strings migrate without losing content.
+- [x] Direct takeaways/examples save immediately in separate sections and persist.
+- [x] Link/unlink one example across several topics without copying or deleting the shared record.
 - [ ] API/UI journeys verify identity, edits, filtering, source access and multi-topic persistence.
 
 #### Review proposed learnings and personal examples
@@ -30,3 +30,9 @@ Blocked by: 31, 38
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
 
+
+## Implementation evidence — 2026-10-09
+
+Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are running, with all fixes assigned to one implementer.
+
+This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.

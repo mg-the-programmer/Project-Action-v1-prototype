@@ -1,6 +1,6 @@
 # 29: Historical import and baseline review
 
-Status: ready-for-agent
+Status: claimed
 Grouped plan: 04
 Spec: ../spec.md
 
@@ -14,19 +14,25 @@ Blocked by: 26
 
 #### Import and retry historical journals and notes
 
-- [ ] Audio, transcript JSON and text sources are accepted; matching audio/transcript companions form one independently playable source.
+- [x] Audio, transcript JSON and text sources are accepted; matching audio/transcript companions form one independently playable source.
 - [ ] Validate the selection before avoidable partial writes; explain size/type errors and duplicate counts without resetting the form unexpectedly.
-- [ ] Per-source and overall progress include successes, failures, reused sources and no-suggestion sources; retry preserves originals.
+- [x] Per-source and overall progress include successes, failures, reused sources and no-suggestion sources; retry preserves originals.
 - [ ] Explicit existing-knowledge import does not modify Supabase or invent missing audio; API and UI verify a mixed successful/failed/duplicate batch.
 
 #### Inspect and mark the historical baseline ready
 
-- [ ] Coverage distinguishes saved, indexed, failed and awaiting-review material, with source and review links.
-- [ ] A readiness decision persists and honestly describes partial coverage; an empty/unready baseline does not prevent a current journal.
-- [ ] Historical ideas, questions and other knowledge remain reviewable; old tasks are not silently made current.
-- [ ] Reanalysis updates coverage without duplicates or lost decisions; test partial failure, readiness and ongoing capture against the same workspace.
+- [x] Coverage distinguishes saved, indexed, failed and awaiting-review material, with source and review links.
+- [x] A readiness decision persists and honestly describes partial coverage; an empty/unready baseline does not prevent a current journal.
+- [x] Historical ideas, questions and other knowledge remain reviewable; old tasks are not silently made current.
+- [x] Reanalysis updates coverage without duplicates or lost decisions; test partial failure, readiness and ongoing capture against the same workspace.
 
 ## Comments
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
 
+
+## Implementation evidence — 2026-10-09
+
+Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are running, with all fixes assigned to one implementer.
+
+This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.
