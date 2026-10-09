@@ -1,6 +1,6 @@
 # 49: Complete workspace backup and restore
 
-Status: ready-for-agent
+Status: claimed
 Grouped plan: 24
 Spec: ../spec.md
 
@@ -12,8 +12,8 @@ Blocked by: 28, 30
 
 **Merged from 40-ticket draft:** 39.
 
-- [ ] Documented and inspectable backup includes database, recordings and original documents, not only file references.
-- [ ] Restore into an isolated workspace preserves identities, review/work/connection preferences and playable originals.
+- [x] Documented and inspectable backup includes database, recordings and original documents, not only file references.
+- [x] Restore into an isolated workspace preserves identities, review/work/connection preferences and playable originals.
 - [ ] Metadata export is clearly labeled and remains separate from complete backup; interrupted/invalid restore cannot overwrite a good workspace silently.
 - [ ] API/file-library and Settings journeys verify missing originals, restored playback, restart and clear operator instructions.
 
@@ -21,3 +21,9 @@ Blocked by: 28, 30
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
 
+
+## Implementation evidence — 2026-10-09
+
+Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are running, with all fixes assigned to one implementer.
+
+This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.

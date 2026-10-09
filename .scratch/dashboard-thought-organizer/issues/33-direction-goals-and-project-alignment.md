@@ -14,8 +14,8 @@ Blocked by: 30
 
 #### Maintain confirmed Direction and goal history
 
-- [ ] Direction distinguishes its record types and saves owner-entered content as confirmed choices.
-- [ ] Goals contain current state, desired outcome and checkable finish criteria.
+- [x] Direction distinguishes its record types and saves owner-entered content as confirmed choices.
+- [x] Goals contain current state, desired outcome and checkable finish criteria.
 - [ ] Revisions preserve wording, known dates and evidence; current confirmed Direction is available through the shared contextual-read boundary.
 - [ ] Tests and Direction UI show manual edits, restart history and empty/partial Direction without forced priorities.
 
@@ -23,7 +23,7 @@ Blocked by: 30
 
 - [ ] Owner can link/unlink confirmed goals without duplicating them or invalidating unaligned work.
 - [ ] Project context shows its outcome, current state, motivation, evidence and one unfinished task.
-- [ ] AI-suggested alignment remains explained and unconfirmed until reviewed.
+- [x] AI-suggested alignment remains explained and unconfirmed until reviewed.
 - [ ] API/UI journeys cover links, progress edits, changed goal history and unaligned ideas/projects.
 
 ## Comments
@@ -32,3 +32,9 @@ Blocked by: 30
 
 - 2026-10-09 backend evidence: Direction record subtypes, goal current state/outcome/finish criteria, confirmed goal links and Persona type/theme/Direction links persist. Confirmed revisions retain complete prior fields, evidence and known event dates. Invalid/dismissed goal targets are refused; exploration can stay unaligned. AI Direction/alignment fields remain source-backed suggestions until owner review; confirmed Direction appears through the shared context API. Three journeys in `organizer/direction-api.test.ts` pass; all 37 organizer tests pass with 261 assertions and organizer TypeScript checks pass. Direction/Persona UI and rendered browser verification remain pending; this slice stays claimed.
 
+
+## Implementation evidence — 2026-10-09
+
+Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are running, with all fixes assigned to one implementer.
+
+This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.

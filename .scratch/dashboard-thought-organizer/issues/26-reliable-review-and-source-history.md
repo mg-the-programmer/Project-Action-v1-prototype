@@ -14,16 +14,16 @@ Blocked by: 28, 34
 
 #### Review source-backed knowledge safely across reanalysis
 
-- [ ] English display wording remains separate from original quotes, source identity and available audio; unsupported or stale evidence is rejected.
-- [ ] Approve/edit/dismiss persists through restart; materially identical claims remain reviewed when English wording changes.
-- [ ] Only materially new evidence creates a new identified proposal; confirmed content is never silently replaced.
+- [x] English display wording remains separate from original quotes, source identity and available audio; unsupported or stale evidence is rejected.
+- [x] Approve/edit/dismiss persists through restart; materially identical claims remain reviewed when English wording changes.
+- [x] Only materially new evidence creates a new identified proposal; confirmed content is never silently replaced.
 - [ ] API journeys cover invalid evidence, equivalent rewording, stale sources and persistence; active review dialogs display failures.
 
 #### Preserve cited source versions and truthful dates
 
-- [ ] Changed journal/note text either preserves its cited historical version or directs the owner to a follow-up; never silently rewrites a confirmed quote.
-- [ ] Known original dates remain separate from saved/imported dates and unknowns; title-only edits retain supported timestamps.
-- [ ] Historical evidence remains inspectable through its item/relationship even when the current source changes.
+- [x] Changed journal/note text either preserves its cited historical version or directs the owner to a follow-up; never silently rewrites a confirmed quote.
+- [x] Known original dates remain separate from saved/imported dates and unknowns; title-only edits retain supported timestamps.
+- [x] Historical evidence remains inspectable through its item/relationship even when the current source changes.
 - [ ] API and reader UI journeys cover original/current versions, stale proposals, corrected titles, unknown dates and restart.
 
 ## Comments
@@ -32,3 +32,9 @@ Blocked by: 28, 34
 
 - 2026-10-09 API implementation: reanalysis uses original passage identity, improves pending wording, preserves reviewed wording/decisions and promoted categories, and rejects results when analyzed evidence changes asynchronously. Source-backed knowledge endpoints resolve their original evidence; confirmed transcript corrections require a follow-up. Records pin source versions for historical reimport support. Five API journeys in `organizer/review-api.test.ts` pass; all 14 organizer tests pass with 74 assertions, and organizer TypeScript checks pass. Historical-version reader acceptance awaits the import slice; real browser, audio and date presentation checks remain pending. Status stays claimed until those checks complete.
 
+
+## Implementation evidence — 2026-10-09
+
+Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are running, with all fixes assigned to one implementer.
+
+This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.

@@ -1,6 +1,6 @@
 # 45: Buddy reminders and relevance feedback
 
-Status: ready-for-agent
+Status: claimed
 Grouped plan: 20
 Spec: ../spec.md
 
@@ -21,12 +21,18 @@ Blocked by: 36
 
 #### Record changing relevance and apply feedback
 
-- [ ] Require a comment for irrelevance and preserve wording, decision timestamps, sources and prior comments.
+- [x] Require a comment for irrelevance and preserve wording, decision timestamps, sources and prior comments.
 - [ ] Editing/restoring updates buddy, Connections and reference treatment consistently.
-- [ ] Later analysis receives and respects feedback; a rejected interpretation is not reasserted as a current belief.
+- [x] Later analysis receives and respects feedback; a rejected interpretation is not reasserted as a current belief.
 - [ ] API later-journal/restart and browser dialog checks verify feedback, restoration and error visibility.
 
 ## Comments
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
 
+
+## Implementation evidence — 2026-10-09
+
+Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are running, with all fixes assigned to one implementer.
+
+This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.
