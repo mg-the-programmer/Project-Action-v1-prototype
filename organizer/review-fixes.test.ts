@@ -21,6 +21,18 @@ afterEach(async () => {
   for (const directory of directories) { if (!resolve(directory).startsWith(join(tmpdir(), "organizer-review-fixes-"))) throw new Error("Unsafe fixture path"); rmSync(directory, { recursive: true, force: true }); } directories.length = 0;
 });
 
+test("duplicate recordings reject newly supplied transcript material before any batch saves",async()=>{
+  const app=setup();
+  const upload=(companion?:string,typed?:string,other=false)=>{const form=new FormData();form.set("mode","historical");if(other)form.append("files",new File(["New unrelated journal."],"new.txt"));form.append("files",new File(["same-audio-fixture"],"recording.wav"));if(companion)form.append("files",new File([companion],"recording.txt"));if(typed)form.set("text",typed);return form;};
+  const first=(await api(app,"upload","POST",upload("Original supplied words."))).body.sources[0];await app.app.idle();
+  expect((await api(app,"upload","POST",upload("Changed supplied words.",undefined,true))).status).toBe(409);
+  expect((await api(app,"upload","POST",upload(undefined,"Changed typed words."))).status).toBe(409);
+  const duplicate=await api(app,"upload","POST",upload("Original supplied words."));expect(duplicate.status).toBe(201);expect(duplicate.body.duplicates).toBe(1);
+  const state=(await api(app,"workspace")).body;expect(state.sources).toHaveLength(1);expect(state.sources[0].text).toBe("Original supplied words.");
+  const bare=setup();await api(bare,"upload","POST",upload());await bare.app.idle();
+  const supplied=await api(bare,"upload","POST",upload("First transcript for the failed original."));expect(supplied.status).toBe(409);expect(supplied.body.detail).toContain("existing recording");
+});
+
 test("malformed optional backup records and dangling identities reject before restore changes",async()=>{
   const source=setup(); await api(source,"topics","POST",{title:"Gardening"});
   const valid=(await api(source,"backup")).body;

@@ -193,6 +193,19 @@ export class Organizer {
         const companion = matches[0];
         if (companion) companions.set(file.name, companion);
       }
+    // A duplicate recording must not silently consume a new transcript companion.
+    // Check the entire selection before any original or source is saved.
+    for(const file of inputs.filter(file=>/\.(m4a|mp3|mp4|wav|webm|ogg|flac)$/i.test(file.name))){
+      const supplied=companions.get(file.name);
+      if(!supplied && !text?.trim())continue;
+      const digest=Buffer.from(await crypto.subtle.digest("SHA-256",await file.arrayBuffer())).toString("hex");
+      const existing=this.store.read().sources.find(source=>source.digest===digest && source.type==="journal");
+      if(!existing)continue;
+      const original=existing.transcriptFile?Bun.file(join(this.store.directory,"originals",existing.transcriptFile)):undefined;
+      const incoming=supplied?await supplied.arrayBuffer():new TextEncoder().encode(text!).buffer;
+      if(!original || !await original.exists() || !Buffer.from(await original.arrayBuffer()).equals(Buffer.from(incoming)))
+        throw new InputError("This existing recording has different or no saved transcript original. Open the existing recording and add or correct its transcript there; your new selection has not been saved.",409);
+    }
     for (const file of inputs) {
       if ([...companions.values()].includes(file)) continue;
       const extension = extname(file.name).toLowerCase();
