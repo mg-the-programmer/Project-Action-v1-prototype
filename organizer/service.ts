@@ -93,10 +93,11 @@ export class Organizer {
       throw new InputError("A source changed during analysis. Retry to use its corrected evidence.");
   }
   private async reflectionContext(state: Workspace, current: Source[]) {
-    const related = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
+    const recall = this.memory ? await this.memory.related(state, current) : {sources:findRelated(state, current),method:"word matches",error:undefined};
+    const related=recall.sources;
     const candidates = eligibleItems(state).filter(item => item.kind === "achievement" && !achievementRejected(state, item));
     const selected = this.memory ? await this.memory.select(current.map(source => source.text).join("\n"),
-      candidates.map(item => ({ id: item.id, text: [item.title, item.description, item.event, item.meaning, item.quote].filter(Boolean).join("\n") }))) : { ids: [] };
+      candidates.map(item => ({ id: item.id, text: [item.title, item.description, item.event, item.meaning, item.quote].filter(Boolean).join("\n") }))) : { ids: [],error:undefined };
     const latest = this.store.read();
     const confirmed = eligibleItems(latest);
     const achievements = selected.ids.map(selectedId => confirmed.find(item => item.id === selectedId && item.kind === "achievement" && !achievementRejected(latest, item)))
@@ -117,7 +118,7 @@ export class Organizer {
       });
     const sources = [...cited, ...prompted.filter(source => !cited.some(cite => cite.id === source.id)),
       ...related.filter(source => ![...cited, ...prompted].some(cite => cite.id === source.id))];
-    return { sources, items: [...achievements, ...confirmed.filter(item => item.kind !== "achievement")] };
+    return { sources, items: [...achievements, ...confirmed.filter(item => item.kind !== "achievement")],coverage:{method:recall.method,error:recall.error || selected.error} };
   }
   createThread(title = "New reflection") {
     const thread = {
@@ -443,6 +444,7 @@ export class Organizer {
         x.analyzedDigest = Bun.hash(x.text).toString();
         x.analysisVersion = (x.analysisVersion || 0) + 1;
         x.analyzedAt = now();
+        x.memoryCoverage = assistance.coverage;
         x.error = undefined;
       });
     } catch (error) {
@@ -562,6 +564,7 @@ export class Organizer {
           }
           const t = s.threads.find((t) => t.id === threadId)!;
           t.busy = false;
+          t.memoryCoverage = assistance.coverage;
           t.error = undefined;
         });
       } catch (error) {

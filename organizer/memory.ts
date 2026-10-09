@@ -139,6 +139,6 @@ export class Memory {
     const candidates=eligibleSources(state).filter(s=>s.status==="ready" && !current.some(c=>c.id===s.id || c.threadId && c.threadId===s.threadId));
     const ranking=await this.select(current.map(s=>s.text).join("\n"),candidates.map(s=>({id:s.id,text:s.title+"\n"+s.text})));
     const latestEligible=eligibleSources(this.store.read());
-    return ranking.ids.slice(0,12).map(id=>latestEligible.find(s=>s.id===id)).filter((s):s is Source=>!!s);
+    return {sources:ranking.ids.slice(0,12).map(id=>latestEligible.find(s=>s.id===id)).filter((s):s is Source=>!!s),method:ranking.method,error:ranking.error};
   }
 }

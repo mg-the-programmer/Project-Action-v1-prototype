@@ -52,6 +52,7 @@ export type Source = {
   analyzedAt?: string;
   sourceVersion?: number;
   contextDigest?: string;
+  memoryCoverage?: {method:string;error?:string};
   versions?: { text: string; digest: string; segments: Segment[]; at: string; originalFile?: string; version: number }[];
 };
 export type Item = {
@@ -111,6 +112,7 @@ export type Thread = {
   createdAt: string;
   error?: string;
   busy?: boolean;
+  memoryCoverage?: {method:string;error?:string};
 };
 export type Batch = {
   id: string;

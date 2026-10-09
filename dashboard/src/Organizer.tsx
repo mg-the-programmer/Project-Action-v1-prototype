@@ -939,6 +939,7 @@ export default function Organizer() {
           <aside className="oa-context">
             <div className="oa-eyebrow">✦ Your buddy</div>
             <h2>Hey, this brought something back.</h2>
+            {(thread?.memoryCoverage?.error || sources.find(source=>source.memoryCoverage?.error)?.memoryCoverage?.error) && <p className="oa-warning" role="status">{thread?.memoryCoverage?.error || sources.find(source=>source.memoryCoverage?.error)?.memoryCoverage?.error}</p>}
             {processing ? (
               <p>
                 Looking through earlier journals and your confirmed knowledge…
@@ -1352,7 +1353,7 @@ export default function Organizer() {
     const links = source
       ? state!.links.filter(
           (l) =>
-            (l.from === source.id || l.to === source.id) &&
+            ([l.from,l.to].some(endpoint=>endpoint===source.id || state!.items.some(item=>item.id===endpoint && item.sourceId===source.id))) &&
             l.status !== "irrelevant",
         )
       : [];
@@ -1443,8 +1444,9 @@ export default function Organizer() {
           <aside className="oa-context">
             <h2>References</h2>
             {links.map((l) => {
-              const other = sourceById(l.from === source.id ? l.to : l.from);
-              const otherId = l.from === source.id ? l.to : l.from;
+              const fromHere=l.from===source.id || state!.items.some(item=>item.id===l.from && item.sourceId===source.id);
+              const otherId = fromHere ? l.to : l.from;
+              const other = sourceById(otherId);
               const thought = state!.items.find((item) => item.id === otherId);
               const owner = thought?.kind === "belief" ? "Persona" : thought?.kind === "goal" ? "Direction" : thought?.kind === "example" ? "Examples" : thought?.kind === "learning" ? "Learnings" : "Work";
               return (
@@ -1459,9 +1461,9 @@ export default function Organizer() {
                     {other?.title || thought?.title || l.label}
                   </button>
                   <p>{l.reason}</p>
-                  {(l.from === source.id ? l.toQuote : l.fromQuote) && (
+                  {(fromHere ? l.toQuote : l.fromQuote) && (
                     <blockquote>
-                      {l.from === source.id ? l.toQuote : l.fromQuote}
+                      {fromHere ? l.toQuote : l.fromQuote}
                     </blockquote>
                   )}
                   <button className="oa-text" onClick={() => setIgnore(l)}>

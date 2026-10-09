@@ -21,6 +21,16 @@ afterEach(async () => {
   for (const directory of directories) { if (!resolve(directory).startsWith(join(tmpdir(), "organizer-review-fixes-"))) throw new Error("Unsafe fixture path"); rmSync(directory, { recursive: true, force: true }); } directories.length = 0;
 });
 
+test("ongoing reflection exposes semantic recall degradation without failing saved journals",async()=>{
+ const app=setup({configured:true,rank:async()=>{throw new Error("private upstream failure");}});
+ const prior=new FormData();prior.set("mode","historical");prior.set("text","Watering helped my tomato garden.");await api(app,"upload","POST",prior);await app.app.idle();
+ const thread=(await api(app,"threads","POST",{title:"Garden reflection"})).body;
+ const current=new FormData();current.set("mode","current");current.set("threadId",thread.id);current.set("text","Watering the garden today.");
+ const source=(await api(app,"upload","POST",current)).body.sources[0];await app.app.idle();
+ const saved=(await api(app,"workspace")).body.sources.find((entry:any)=>entry.id===source.id);
+ expect(saved.status).toBe("ready");expect(saved.memoryCoverage.method).toBe("word matches");expect(saved.memoryCoverage.error).toContain("Cross-language coverage may be incomplete");expect(JSON.stringify(saved)).not.toContain("private upstream failure");
+});
+
 test("configured multilingual recall ranks faithful Tamil query matches without forcing unrelated anecdotes",async()=>{
   const transport:ConstructorParameters<typeof ConfiguredMemory>[0]=async(input,init)=>{
     const body=JSON.parse(String(init?.body));
