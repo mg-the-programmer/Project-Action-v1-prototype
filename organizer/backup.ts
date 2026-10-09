@@ -135,7 +135,8 @@ export async function restoreBackup(store: Store, app: Organizer, backup: unknow
   for(const recreation of state.recreations || [])if(recreation.status==="generating"){recreation.status="failed";recreation.error="Retry image generation.";}
   store.update(s=>{
     if(s.revision!==current.revision)throw new InputError("The workspace changed during restore. Your new saved changes are preserved; restore into an empty workspace after changes finish.",409);
-    Object.assign(s,state);
+    // The backup's revision describes its old workspace, never this active one.
+    Object.assign(s,state,{revision:current.revision});
   });
   return {restored:true,sources:state.sources.length,originals:decoded.size};
 }

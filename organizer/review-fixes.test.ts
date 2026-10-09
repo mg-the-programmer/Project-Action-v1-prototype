@@ -21,6 +21,21 @@ afterEach(async () => {
   for (const directory of directories) { if (!resolve(directory).startsWith(join(tmpdir(), "organizer-review-fixes-"))) throw new Error("Unsafe fixture path"); rmSync(directory, { recursive: true, force: true }); } directories.length = 0;
 });
 
+test("concurrent distinct restores keep the first committed workspace and advance the active revision",async()=>{
+  const target=setup(),before=(await api(target,"workspace")).body.revision;
+  const backups=[];
+  for(const title of ["First restoration thought","Second restoration thought"]){
+    const fixture=setup();await api(fixture,"items","POST",{kind:"idea",title});
+    const backup=(await api(fixture,"backup")).body;backup.workspace.revision=before-1;
+    const bytes=Buffer.from(title),digest=new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    backup.files=[{path:`originals/${backups.length}-restore.txt`,data:bytes.toString("base64"),digest}];backups.push(backup);
+  }
+  const results=await Promise.all(backups.map(backup=>api(target,"restore","POST",backup)));
+  expect(results.map(result=>result.status).sort()).toEqual([201,409]);
+  const winner=results.findIndex(result=>result.status===201),state=(await api(target,"workspace")).body;
+  expect(state.revision).toBe(before+1);expect(state.items.map((item:any)=>item.title)).toEqual([backups[winner].workspace.items[0].title]);
+});
+
 test("backup rejects malformed nested records and nonexistent evidence versions",async()=>{
   const app=setup(),project=(await api(app,"items","POST",{kind:"project",title:"Orchard plan"})).body,topic=(await api(app,"topics","POST",{title:"Gardening"})).body;
   const link=(await api(app,"links","POST",{from:project.id,to:topic.id,label:"Applies learning"})).body;
