@@ -69,7 +69,7 @@ export async function restoreBackup(store: Store, app: Organizer, backup: unknow
   const endpoints=new Set([...sourceIds,...itemIds,...(state.topics || []).map(t=>t?.id)]);
   for(const source of state.sources){
     if(!source || typeof source.text!=="string" || typeof source.title!=="string" || typeof source.digest!=="string" || !["journal","note"].includes(source.type) || !["historical","current","notion"].includes(source.origin) || !["saved","transcribing","analyzing","ready","failed","needs-transcript"].includes(source.status) || !Array.isArray(source.segments) || source.segments.some(segment=>typeof segment.text!=="string" || !Number.isFinite(segment.start) || segment.start<0) || source.threadId && !threadIds.has(source.threadId))invalid();
-    if(!date(source.createdAt) || !segments(source.segments) || source.batchId && !state.batches.some(batch=>batch?.id===source.batchId) || source.promptedBy && !state.links.some(link=>link?.id===source.promptedBy))invalid();
+    if(!date(source.createdAt) || !segments(source.segments) || source.batchId && !state.batches.some(batch=>batch?.id===source.batchId) || source.promptedBy && !sourceIds.has(source.promptedBy))invalid();
     if(source.sourceVersion!==undefined && (!Number.isInteger(source.sourceVersion) || source.sourceVersion<1))invalid();
     if(source.versions!==undefined && (!Array.isArray(source.versions) || source.versions.some(version=>!version || !string(version.text) || !string(version.digest) || !segments(version.segments) || !date(version.at) || !Number.isInteger(version.version) || version.version<1 || version.version>=(source.sourceVersion || 1)) || new Set(source.versions.map(version=>version.version)).size!==source.versions.length))invalid();
   }
