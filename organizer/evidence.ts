@@ -41,9 +41,19 @@ export function ownerEntrySource(item: Item, version = item.history.length + 1):
 }
 
 export function achievementRejected(state: Workspace, item: Item) {
-  const text = item.sourceId ? item.quote : ownerEntrySource(item).text;
-  return state.links.some(link => link.status === "irrelevant" &&
-    (link.to === item.id || link.to === item.sourceId) && evidenceExists(text, link.toQuote));
+  const original=state.items.find(entry=>entry.id===item.id) || item;
+  return state.links.some(link => {
+    if(link.status!=="irrelevant")return false;
+    // The owner rejected this saved event's identity; editing its wording does not revoke that choice.
+    if(link.to===item.id)return true;
+    if(link.to!==item.sourceId)return false;
+    const source=state.sources.find(source=>source.id===item.sourceId);
+    if(!source)return false;
+    const cited=evidenceSource(source,link.toVersion);
+    return [original,...original.history].some(entry=>entry.sourceId===source.id && typeof entry.quote==="string" &&
+      evidenceExists(cited.text,entry.quote) &&
+      (evidenceExists(entry.quote,link.toQuote) || evidenceExists(link.toQuote,entry.quote) || passageIdentity(cited,entry.quote)===passageIdentity(cited,link.toQuote) && !!passageIdentity(cited,link.toQuote)));
+  });
 }
 
 export function endpointEvidence(state: Workspace, endpoint: string, quote: string, version?: number) {

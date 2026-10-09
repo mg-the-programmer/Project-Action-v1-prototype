@@ -21,6 +21,28 @@ afterEach(async () => {
   for (const directory of directories) { if (!resolve(directory).startsWith(join(tmpdir(), "organizer-review-fixes-"))) throw new Error("Unsafe fixture path"); rmSync(directory, { recursive: true, force: true }); } directories.length = 0;
 });
 
+test("rejected achievement encouragement survives owner edits and restart until its reminder is restored",async()=>{
+  let achievementId="";
+  const memory:MemoryProvider={configured:true,rank:async(_,candidates)=>candidates.filter(candidate=>candidate.id===achievementId).map(candidate=>({id:candidate.id,score:1}))};
+  const analysis:Providers={...providers,analyze:async(sources,_context,items,mode)=>({items:[],links:mode==="recall"?items.filter(item=>item.kind==="achievement").map(item=>({from:sources[0].id,to:item.id,label:"Earlier completion",reason:"Revisit this event if helpful",fromQuote:sources[0].text,toQuote:item.event})):[]})};
+  let app=setup(memory,analysis);
+  const achievement=(await api(app,"items","POST",{kind:"achievement",title:"Orchard map",event:"I shared my map with three growers."})).body;achievementId=achievement.id;
+  const reflect=async(text:string)=>{const thread=(await api(app,"threads","POST",{title:"Current feeling"})).body;const form=new FormData();form.set("mode","current");form.set("threadId",thread.id);form.set("text",text);await api(app,"upload","POST",form);await app.app.idle();};
+  await reflect("I never finish anything today.");
+  const reminder=(await api(app,"workspace")).body.links[0];
+  await api(app,`links/${reminder.id}`,"PATCH",{status:"irrelevant",comment:"Please stop using this event as encouragement."});
+  await api(app,`items/${achievement.id}`,"PATCH",{event:"I shared my map with four growers."});
+  const directory=app.store.directory;app.store.close();apps.splice(apps.indexOf(app),1);app=createApplication(directory,analysis,{memory});apps.push(app);
+  await reflect("I feel unable to finish useful work again.");
+  expect((await api(app,"workspace")).body.links).toHaveLength(1);
+  const distinct=(await api(app,"items","POST",{kind:"achievement",title:"Another finished garden plan",event:"I finished a new garden plan."})).body;
+  achievementId=distinct.id;await reflect("I am worried about finishing the garden plan.");
+  expect((await api(app,"workspace")).body.links[1].to).toBe(distinct.id);achievementId=achievement.id;
+  await api(app,`links/${reminder.id}`,"PATCH",{status:"suggested",comment:"I would like to revisit this event."});
+  await reflect("I feel stuck finishing another map.");
+  const restored=(await api(app,"workspace")).body;expect(restored.links).toHaveLength(3);expect(restored.links[0].comments).toHaveLength(2);expect(restored.links[2].toQuote).toBe("I shared my map with four growers.");
+});
+
 test("concurrent distinct restores keep the first committed workspace and advance the active revision",async()=>{
   const target=setup(),before=(await api(target,"workspace")).body.revision;
   const backups=[];
