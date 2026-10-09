@@ -7,6 +7,8 @@ Earlier issues 01–25 remain intact for provenance. New tracker identities are 
 
 - Implementation integration branch: `codex/dashboard-thought-organizer`; baseline: `ce96e2b`.
 - API/application and browser seams are carried forward from the approved spec Testing Decisions.
+- 2026-10-09: The owner authorized Codex browser control for rendered checks on this Windows host. Binding the organizer still timed out on `Emulation.setFocusEmulationEnabled`; browser acceptance remains pending. See [acceptance evidence](../../docs/organizer-acceptance.md).
+- Earlier tickets 01–25 remain preserved. Implementation merged and acceptance complete are tracked separately; active tickets are not resolved while required rendered/live checks remain open.
 
 ## Active tickets
 
@@ -39,4 +41,4 @@ Earlier issues 01–25 remain intact for provenance. New tracker identities are 
 ## Fog
 
 - Real microphone, live configured Notion/image and rendered browser acceptance require separate evidence; never close them on substituted transport tests.
-- Existing local Interceptor verifier is absent on this Windows host. Browser verification remains pending until a sanctioned verifier is available.
+- Codex browser control is sanctioned for this task, but its connection is failing. A queued panel opening or HTTP success is not rendered verification.

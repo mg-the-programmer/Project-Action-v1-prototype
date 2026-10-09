@@ -28,9 +28,11 @@ When supplied transcript timestamps support a passage, audio starts five seconds
 
 Connections remain tentative until kept. A reminder can be marked irrelevant with a comment; the original journals and decision history remain available. That feedback is included in later analysis context. Manual connections can be added between saved sources and confirmed thoughts.
 
-Confirmed personal examples and learnings can be grouped by multiple comma-separated topics and attached to projects. Achievements appear on the Wall of fame. Happy mornings shows confirmed happy moments and original recordings. Persona and direction retain confirmed beliefs and goals with their wording history.
+Confirmed personal examples and learnings use shared, editable topic identities and can be attached to projects. Direct entries retain event, meaning, lesson and known event date separately. Hide and reuse controls exclude examples from assistance, including their quoted source passages. Achievements appear on the Wall of fame. Happy mornings keeps confirmed moments and original recordings available independently of optional images. Persona and Direction retain statements, chosen links and wording history.
 
-The graph displays confirmed connections, source references and project membership. It supports type filtering, zoom, selecting a neighborhood and opening the source. Its layout is a simple local visualization, not a full Obsidian graph engine.
+The graph displays proposed and confirmed connections, source references, project membership and curated knowledge relationships. It supports filtering, zoom, pan, node dragging and neighborhood focus. Connection details expose evidence, review decisions, comments and user or AI origin.
+
+Ask and portable context use confirmed eligible memory. Configured semantic retrieval ranks journal/note context across languages; provider failure falls back to word matches with a coverage warning. No suitable personal example produces an explicit no-example result.
 
 ## Provider configuration
 
@@ -40,6 +42,8 @@ The Bun server loads the existing root `.env`:
 - `ELEVENLABS_API_KEY`: authenticated Scribe v2 transcription when available.
 - Otherwise `OPENAI_API_KEY`, `OPENAI_BASE_URL`, optional `OPENAI_TRANSCRIPTION_MODEL` (default `whisper-1`): the provider's transcription endpoint. A compatible chat endpoint does not guarantee transcription support.
 - `SUPABASE_URL`, `SUPABASE_KEY`: optional import of existing knowledge.
+- `OPENAI_EMBEDDING_MODEL`: optional semantic memory model; defaults to `text-embedding-3-large` with 1536 dimensions through the configured OpenAI-compatible endpoint.
+- `OPENAI_IMAGE_MODEL`: optional runtime recreation model through the configured OpenAI-compatible endpoint. Without it, Happy mornings remains available and image generation shows its setup requirement.
 - `NOTION_API_KEY` or `NOTION_TOKEN`: a Notion integration with read access to explicitly selected pages, data sources or databases. Credentials remain separate from Codex connectors.
 - `NOTION_DATA_SOURCE_ID` and/or `NOTION_PUBLISHED_DATABASE_ID`: the published-ideas output destination. These identities are excluded from input, including directly selected pages beneath that destination.
 
@@ -57,17 +61,12 @@ The previous FastAPI search and analytics service can run on port 8000 for **Ins
 
 The local application owns `.local/organizer/workspace.sqlite`, `audio/` and `originals/`. This extends the earlier spec's Supabase-only storage assumption for this computer; see ADR 0006. It does not provide cloud or cross-device synchronization.
 
-For a complete backup, stop the application and copy the whole `.local/organizer/` directory. Restore it to the same location while the application is stopped. Workspace JSON export contains the organized state and file references, but not the uploaded files, and has no UI import/restore command.
+Settings offers a complete backup containing a logical database snapshot plus original documents, recordings and saved recreation images with integrity digests. The restore control accepts that format only into an empty workspace, validates files and relationships, and preserves an occupied workspace. Metadata export is labeled separately and cannot restore recordings.
+
+Browser backups support up to 300 MB of original files. For a larger library, stop the application and copy the entire `.local/organizer/` directory, including any SQLite sidecar files, to a private backup location. Restore that complete directory only while the application is stopped, retaining a copy of the previous directory. Backups contain private journal content; store them accordingly.
 
 ## Scope and verification
 
-The connected core is implemented: import → review → saved knowledge → current reflection with buddy context → finish → organized project work. This does not close all 25 tickets or satisfy every story in the broader spec.
+The active implementation targets the approved 25 grouped slices, tracked as issues 26–50; the earlier tickets are preserved. See [acceptance evidence](organizer-acceptance.md) for current automated results, review findings and pending acceptance. Implementation and automated verification do not close a ticket's rendered or configured-live checks.
 
-Still outstanding: selected-page live Notion sync; runtime AI scene images for Happy mornings; the complete TELOS mission/current/ideal-state model; personalized Ask; semantic retrieval across a large multilingual library; and advanced graph editing/layout. Context selection currently ranks lexical overlap and recency, supplies up to eight older sources, and includes up to sixty confirmed knowledge items.
-
-Verification on 2026-10-08:
-
-- Bun API/domain integration tests pass, including failure/retry, original-file retention, batch validation, deduplication, reflection gating, quote validation, task placement, review persistence, relevance comments and timestamped cues.
-- Server TypeScript check and production frontend build pass.
-- The configured live chat provider returned valid English suggestions with original evidence for an isolated mixed Tamil/English fixture. Fixture data was not imported into the real workspace.
-- Live microphone/transcription and desktop/mobile rendered-browser checks remain unverified. The available browser control timed out when binding and opening the local app. HTTP availability and API checks are separate evidence and do not establish visual correctness.
+The owner authorized Codex browser control on this Windows host because Interceptor is unavailable. Codex browser control also timed out while binding the local app (`Emulation.setFocusEmulationEnabled`), including a retry on 2026-10-09. Desktop/smaller-width layout, actual recording and playback, and rendered graph gestures remain unverified. Configured live Notion reading and image generation also require their own fixture checks.

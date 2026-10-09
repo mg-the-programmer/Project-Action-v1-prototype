@@ -212,13 +212,20 @@ export default function Organizer() {
   const work = confirmed.filter((i) => ["project", "idea"].includes(i.kind));
   const tasks = confirmed.filter((i) => i.kind === "task");
   const sourceById = (id?: string) => state?.sources.find((s) => s.id === id);
+  function momentSource(item?: Item) {
+    const source = sourceById(item?.sourceId);
+    const snapshot = source?.versions?.find((entry) => entry.version === item?.sourceVersion);
+    return source && snapshot ? { ...source, text: snapshot.text, segments: snapshot.segments } : source;
+  }
   const sourceButton = (id?: string, label = "Read original source", version?: number) =>
     id ? (
       <button
         className="oa-text"
         onClick={() => {
-          const s = sourceById(id);
-          if (s) { setSourceModal(s); setModalVersion(version); }
+          const item = state?.items.find((entry) => entry.id === id);
+          const s = sourceById(id) || sourceById(item?.sourceId);
+          if (s) { setSourceModal(s); setModalVersion(version || item?.sourceVersion); }
+          else if (item) setModal(item);
         }}
       >
         {label} ↗
@@ -689,7 +696,7 @@ export default function Organizer() {
           </div>
         )}
         <div className="oa-actions">
-          {sourceButton(to?.id, "Revisit this moment", version)}
+          {sourceButton(to?.id || toItem?.id, "Revisit this moment", version)}
           {to && <button disabled={busy} onClick={async () => {
             const thread = state!.threads.find((entry) => entry.id === from?.threadId);
             if (thread?.busy) { setError("Wait for this reflection to finish organizing before adding a follow-up."); return; }
@@ -717,7 +724,7 @@ export default function Organizer() {
           <summary>What reminded me of this?</summary>
           <p>{l.label}</p>
           {l.fromQuote && <blockquote>{l.fromQuote}</blockquote>}
-          {sourceButton(from?.id, "Read this journal", l.fromVersion || fromItem?.sourceVersion)}
+          {sourceButton(from?.id || fromItem?.id, from ? "Read this journal" : "Inspect the saved statement", l.fromVersion || fromItem?.sourceVersion)}
         </details>
       </article>
     );
@@ -1627,16 +1634,21 @@ export default function Organizer() {
             ＋ Add achievement
           </button>,
         )}
+        {proposals.some((item) => item.kind === "achievement") && <div className="oa-warning">{proposals.filter((item) => item.kind === "achievement").length} suggested achievements await your review.<button onClick={() => { go("Review"); setFilter("achievement"); }}>Review suggested achievements</button></div>}
         <div className="oa-fame-wall">
           {rows.map((i) => (
             <article key={i.id}>
               <span className="oa-fame-star">☆</span>
               <p className="oa-eyebrow">A moment worth keeping</p>
+              <p className="oa-muted">{i.sourceId ? "Confirmed with source evidence" : "Your direct saved achievement"}</p>
               <h2>{i.title}</h2>
               <p>{i.description}</p>
+              {i.event && <p><strong>What happened:</strong> {i.event}</p>}{i.meaning && <p><strong>Why it matters:</strong> {i.meaning}</p>}
+              <p className="oa-muted">Actual event date: {i.eventDate || "unknown"}<br />Saved {date(i.createdAt)}</p>
               <blockquote>{i.quote}</blockquote>
+              {momentSource(i)?.audioFile && <audio controls src={audio(momentSource(i)!, passageStart(momentSource(i)!, i.quote))} />}
               <div className="oa-actions">
-                {sourceButton(i.sourceId, "Relive this moment")}
+                {sourceButton(i.sourceId, "Relive this moment", i.sourceVersion)}
                 <button className="oa-text" onClick={() => setModal(i)}>
                   Edit
                 </button>
@@ -1655,6 +1667,8 @@ export default function Organizer() {
   function morning() {
     const rows = confirmed.filter((i) => i.kind === "happy");
     const moment = rows.find((i) => i.id === selected) || rows[0];
+    const source = momentSource(moment);
+    const start = source && moment?.quote ? passageStart(source, moment.quote) : undefined;
     return (
       <>
         {heading(
@@ -1662,24 +1676,27 @@ export default function Organizer() {
           "Spend a moment with something that made you happy.",
           <button onClick={() => manual("happy")}>＋ Add happy moment</button>,
         )}
+        {proposals.some((item) => item.kind === "happy") && <div className="oa-warning">{proposals.filter((item) => item.kind === "happy").length} suggested happy moments await your review.<button onClick={() => { go("Review"); setFilter("happy"); }}>Review suggested happy moments</button></div>}
         {moment ? (
           <article className="oa-morning">
             <label>Happy memory<select value={moment.id} onChange={(event) => go("Morning", event.target.value)}>{rows.map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select></label>
             <span className="oa-morning-sun">☀</span>
             <h2>{moment.title}</h2>
+            <p className="oa-muted">{moment.sourceId ? "Confirmed with source evidence" : "Your direct saved memory"} · Actual event date: {moment.eventDate || "unknown"} · Saved {date(moment.createdAt)}</p>
             <blockquote>{moment.quote || moment.description}</blockquote>
             {moment.description && <p>{moment.description}</p>}
-            {sourceById(moment.sourceId)?.audioFile && (
+            {moment.event && <p><strong>What happened:</strong> {moment.event}</p>}{moment.meaning && <p><strong>Why it mattered:</strong> {moment.meaning}</p>}
+            {source?.audioFile && (
               <>
-              <p className="oa-muted">Recall playback with preceding context. Open the source for the complete recording.</p>
+              <p className="oa-muted">{start === undefined ? "No verified moment offset is available. Play the complete original recording." : "Recall playback with preceding context. Open the source for the complete recording."}</p>
               <audio
                 controls
-                src={audio(sourceById(moment.sourceId)!, moment.start)}
+                src={audio(source, start)}
               />
               </>
             )}
             <div className="oa-actions">
-              {sourceButton(moment.sourceId, "Return to the whole journal")}
+              {sourceButton(moment.sourceId, "Return to the whole journal", moment.sourceVersion)}
               <button
                 onClick={() =>
                   go("Morning",
@@ -1817,6 +1834,7 @@ export default function Organizer() {
                 kind: String(f.get("kind")),
                 ...(["learning", "example"].includes(String(f.get("kind"))) ? { topicIds: f.getAll("topicIds").map(String) } : {}),
                 ...(String(f.get("kind")) === "example" ? { event: String(f.get("event") || ""), meaning: String(f.get("meaning") || ""), lesson: String(f.get("lesson") || ""), eventDate: String(f.get("eventDate") || ""), reuseEligible: f.has("reuseEligible") } : {}),
+                ...(["achievement", "happy"].includes(String(f.get("kind"))) ? { event: String(f.get("event") || ""), meaning: String(f.get("meaning") || ""), eventDate: String(f.get("eventDate") || "") } : {}),
                 ...(["project", "idea"].includes(String(f.get("kind"))) ? { currentState: String(f.get("currentState") || ""), outcome: String(f.get("outcome") || ""), motivation: String(f.get("motivation") || ""), nextTaskId: String(f.get("nextTaskId") || "") } : {}),
                 ...(String(f.get("kind")) === "goal" ? { directionType: String(f.get("directionType")), currentState: String(f.get("currentState") || ""), outcome: String(f.get("outcome") || ""), finishCriteria: String(f.get("finishCriteria") || ""), eventDate: String(f.get("eventDate") || "") } : {}),
                 ...(String(f.get("kind")) === "belief" ? { personaType: String(f.get("personaType")), theme: String(f.get("theme") || ""), directionIds: f.getAll("directionIds").map(String), eventDate: String(f.get("eventDate") || "") } : {}),
@@ -1879,6 +1897,7 @@ export default function Organizer() {
             </label>
             {["learning", "example"].includes(modal.kind || "") && <fieldset className="oa-topic-picker"><legend>Learning topics</legend>{(state!.topics || []).map((topic) => <label className="oa-check" key={topic.id}><input type="checkbox" name="topicIds" value={topic.id} defaultChecked={modal.topicIds?.includes(topic.id)} />{topic.title}</label>)}{!state!.topics?.length && <p className="oa-muted">Create a topic in Learnings when you want to group this thought.</p>}</fieldset>}
             {modal.kind === "example" && <><label>What happened<textarea name="event" defaultValue={modal.event} rows={3} /></label><label>Why it mattered<textarea name="meaning" defaultValue={modal.meaning} rows={2} /></label><label>Lesson from this experience<textarea name="lesson" defaultValue={modal.lesson} rows={2} /></label><label>Actual event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label><label className="oa-check"><input type="checkbox" name="reuseEligible" defaultChecked={modal.reuseEligible !== false} />Allow this example in relevant assistance</label></>}
+            {["achievement", "happy"].includes(modal.kind || "") && <><label>What happened<textarea name="event" defaultValue={modal.event} rows={3} /></label><label>Why this matters to you<textarea name="meaning" defaultValue={modal.meaning} rows={2} /></label><label>Actual event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label><p className="oa-muted">Keep a real event in your own words. Illustration details do not become part of the original memory.</p></>}
             {["project", "idea"].includes(modal.kind || "") && <><label>Current state<textarea name="currentState" defaultValue={modal.currentState} rows={2} /></label><label>Desired outcome<textarea name="outcome" defaultValue={modal.outcome} rows={2} /></label><label>Why you started<textarea name="motivation" defaultValue={modal.motivation} rows={2} /></label><label>One next task<select name="nextTaskId" defaultValue={modal.nextTaskId || ""}><option value="">No task selected</option>{tasks.filter((task) => task.parentId === modal.id && !task.done).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label></>}
             {modal.kind === "goal" && <><label>Direction record type<select name="directionType" defaultValue={modal.directionType || "goal"}>{["mission", "goal", "strategy", "challenge", "narrative"].map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}</select></label><label>Current state<textarea name="currentState" defaultValue={modal.currentState} rows={2} /></label><label>Desired outcome<textarea name="outcome" defaultValue={modal.outcome} rows={2} /></label><label>Checkable finish criteria<textarea name="finishCriteria" defaultValue={modal.finishCriteria} rows={2} /></label></>}
             {["goal", "belief"].includes(modal.kind || "") && <label>Known event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label>}

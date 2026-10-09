@@ -3,7 +3,7 @@ import { call, type Item } from "./organizer-api";
 import type { Recreation } from "../../organizer/model";
 
 export function MemoryRecreations({ moment, records, configured, refreshed }: { moment: Item; records: Recreation[]; configured: boolean; refreshed: () => Promise<unknown> }) {
-  const [scenario, setScenario] = useState(moment.description || moment.quote || moment.title);
+  const [scenario, setScenario] = useState(moment.event || moment.description || moment.quote || moment.title);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const generating = records.some((record) => record.status === "generating");
   async function generate() {

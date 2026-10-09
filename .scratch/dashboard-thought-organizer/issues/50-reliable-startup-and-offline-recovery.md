@@ -1,6 +1,6 @@
 # 50: Reliable startup and offline recovery
 
-Status: ready-for-agent
+Status: claimed
 Grouped plan: 25
 Spec: ../spec.md
 
@@ -12,12 +12,18 @@ Blocked by: 31
 
 **Merged from 40-ticket draft:** 40.
 
-- [ ] Documented start/restart detects address conflicts and serves the built app/API together with honest setup status.
-- [ ] Interrupted jobs become retryable; saved sources, review and preferences survive restart.
-- [ ] Chat/transcription/Notion/image/legacy failures affect only their capability; saved playback and manual reflection/work remain usable.
+- [x] Documented start/restart detects address conflicts and serves the built app/API together with honest setup status.
+- [x] Interrupted jobs become retryable; saved sources, review and preferences survive restart.
+- [x] Chat/transcription/Notion/image/legacy failures affect only their capability; saved playback and manual reflection/work remain usable.
 - [ ] API/origin/restart and real browser smoke journeys verify the single address, failure recovery, inline errors and no secret exposure.
 
 ## Comments
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
 
+
+## Implementation evidence — 2026-10-09
+
+Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are running, with all fixes assigned to one implementer.
+
+This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.

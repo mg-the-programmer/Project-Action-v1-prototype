@@ -679,6 +679,10 @@ export class Organizer {
       ] as const)
         if (patch[key] !== undefined) (updated as any)[key] = patch[key];
       directionFields(updated, patch, s);
+      if(s.items.some(owner=>owner.id!==item.id && (
+        owner.directionIds?.includes(item.id) && (updated.kind!=="goal" || updated.status!=="confirmed" || updated.hidden) ||
+        owner.goalIds?.includes(item.id) && (updated.kind!=="goal" || updated.status!=="confirmed" || updated.hidden || updated.directionType!=="goal")
+      )))throw new InputError("Remove this Direction record from linked goals and projects before changing its category, visibility or review state.");
       if (
         !updated.title.trim() ||
         ![...kinds, "context"].includes(updated.kind) ||

@@ -12,7 +12,16 @@ export interface MemoryProvider {
 function excludedQuotes(state:Workspace){return state.items.filter(i=>i.kind==="example" && (i.hidden || i.status==="dismissed" || i.reuseEligible===false) && i.quote).map(i=>i.quote);}
 export function eligibleItems(state:Workspace){
   const exclusions=excludedQuotes(state);
-  return state.items.filter(i=>i.status==="confirmed" && !i.hidden && (i.kind!=="example" || i.reuseEligible!==false) && !exclusions.some(quote=>evidenceExists(i.quote,quote) || evidenceExists(quote,i.quote)));
+  return state.items.filter(i=>i.status==="confirmed" && !i.hidden && (i.kind!=="example" || i.reuseEligible!==false) && !exclusions.some(quote=>evidenceExists(i.quote,quote) || evidenceExists(quote,i.quote))).map(item=>{
+    const safe:Item={...item,history:[]};
+    for(const field of ["title","description","event","meaning","lesson","quote","topic","currentState","outcome","motivation","finishCriteria","theme"] as const){
+      if(typeof safe[field]==="string")for(const quote of exclusions){
+        const pattern=quote.trim().split(/\s+/u).map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("\\s+");
+        safe[field]=safe[field]!.replace(new RegExp(pattern,"gu"),"[Memory withheld from assistance]");
+      }
+    }
+    return safe;
+  });
 }
 export function eligibleSources(state:Workspace):Source[]{
   const exclusions=excludedQuotes(state);
@@ -81,15 +90,17 @@ export class Memory {
     const selection=await this.select(query,candidates);
     // Recheck eligibility after the asynchronous transport: a hide decision takes effect immediately.
     const latest=this.store.read();
-    const items=eligibleItems(latest).filter(i=>selection.ids.includes(i.id)).slice(0,20);
-    const sources=eligibleSources(latest).filter(s=>selection.ids.includes(s.id)).slice(0,12);
+    const itemById=new Map(eligibleItems(latest).map(i=>[i.id,i]));
+    const sourceById=new Map(eligibleSources(latest).map(s=>[s.id,s]));
+    const items=selection.ids.map(id=>itemById.get(id)).filter((i):i is Item=>!!i).slice(0,20);
+    const sources=selection.ids.map(id=>sourceById.get(id)).filter((s):s is Source=>!!s).slice(0,12);
     const citations:MemoryContext["citations"]=items.map(i=>({id:i.id,itemId:i.id,sourceId:i.sourceId,title:i.title,quote:i.quote || i.event || i.description,href:i.sourceId?`/?view=Library&id=${i.sourceId}`:`/?view=${i.kind==="example"?"Examples":i.kind==="goal"?"Direction":"Learnings"}&id=${i.id}`,audio:i.sourceId && latest.sources.some(s=>s.id===i.sourceId && s.audioFile)?`/api/sources/${i.sourceId}/audio`:undefined}));
     for(const source of sources)citations.push({id:source.id,sourceId:source.id,title:source.title,quote:source.text,href:`/?view=Library&id=${source.id}`,audio:source.audioFile?`/api/sources/${source.id}/audio`:undefined});
     return {items,sources,direction:eligibleItems(latest).filter(i=>i.kind==="goal"),citations,coverage:{saved:latest.sources.length,usable:allSources.length,method:selection.method,error:selection.error}};
   }
   async ask(question:unknown){
-    const context=await this.context(question);
-    const noPersonalExample=!context.items.some(i=>i.kind==="example");
+    let context=await this.context(question);
+    const revision=this.store.read().revision;
     let answer=context.items.length?"Your relevant confirmed knowledge is listed below.":"No relevant confirmed personal knowledge was found.";
     let error:string|undefined;
     if(this.provider.configured && this.provider.answer && context.items.length){
@@ -100,6 +111,13 @@ export class Memory {
         answer=generated.answer;
       }catch{error="Automatic answers are unavailable. Your confirmed memories remain available below.";}
     }
+    if(this.store.read().revision!==revision){
+      // Discard generated prose along with its old citations when consent or content changed.
+      context=await this.context(question);
+      answer=context.items.length?"Your relevant confirmed knowledge is listed below.":"No relevant confirmed personal knowledge was found.";
+      error="Your memories changed while the answer was generated. Ask again to use current context.";
+    }
+    const noPersonalExample=!context.items.some(i=>i.kind==="example");
     if(noPersonalExample)answer+=" No relevant confirmed personal example is known for this question.";
     return {answer,noPersonalExample,citations:context.citations,context,error};
   }

@@ -1,0 +1,98 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createApplication } from "./server";
+import type { MemoryProvider } from "./memory";
+import type { Providers } from "./providers";
+
+const providers: Providers = { configured: true, analyze: async () => ({ items: [], links: [] }), transcribe: async () => ({ text: "", segments: [] }) };
+const apps: ReturnType<typeof createApplication>[] = [], directories: string[] = [];
+function setup(memory?: MemoryProvider) {
+  const directory = mkdtempSync(join(tmpdir(), "organizer-review-fixes-")); directories.push(directory);
+  const app = createApplication(directory, providers, { memory }); apps.push(app); return app;
+}
+async function api(app: ReturnType<typeof setup>, path: string, method = "GET", body?: unknown) {
+  const response = await app.fetch(new Request("http://127.0.0.1:3011/api/" + path, { method, body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body), headers: body instanceof FormData ? undefined : { "Content-Type": "application/json" } }));
+  return { status: response.status, body: await response.json() };
+}
+afterEach(async () => {
+  for (const app of apps) { await app.app.idle(); app.store.close(); } apps.length = 0;
+  for (const directory of directories) { if (!resolve(directory).startsWith(join(tmpdir(), "organizer-review-fixes-"))) throw new Error("Unsafe fixture path"); rmSync(directory, { recursive: true, force: true }); } directories.length = 0;
+});
+
+test("malformed optional backup records and dangling identities reject before restore changes",async()=>{
+  const source=setup(); await api(source,"topics","POST",{title:"Gardening"});
+  const valid=(await api(source,"backup")).body;
+  const invalidBackups=[
+    {...valid,workspace:{...valid.workspace,topics:[{id:"topic-invalid",title:null,description:null,createdAt:"2026-10-09T00:00:00Z"}]}},
+    {...valid,workspace:{...valid.workspace,topics:{bad:true}}},
+    {...valid,workspace:{...valid.workspace,recreations:{bad:true}}},
+    {...valid,workspace:{...valid.workspace,topics:[valid.workspace.topics[0],valid.workspace.topics[0]]}},
+    {...valid,workspace:{...valid.workspace,notion:{selected:[{id:"bad",type:"everything"}],syncOnOpen:true,busy:false}}},
+  ];
+  for(const backup of invalidBackups){const target=setup();expect((await api(target,"restore","POST",backup)).status).toBe(400);expect((await api(target,"workspace")).body.topics).toEqual([]);}
+  const target=setup();expect((await api(target,"restore","POST",valid)).status).toBe(201);expect((await api(target,"workspace")).body.topics[0].title).toBe("Gardening");
+});
+
+test("linked Direction targets cannot lose their category, visibility or confirmation until unlinked",async()=>{
+  const app=setup(), goal=(await api(app,"items","POST",{kind:"goal",title:"Finish the garden"})).body;
+  const project=(await api(app,"items","POST",{kind:"project",title:"Plant seedlings",goalIds:[goal.id]})).body;
+  for(const patch of [{kind:"belief"},{hidden:true},{status:"dismissed"},{directionType:"mission"}]){
+    expect((await api(app,`items/${goal.id}`,"PATCH",patch)).status).toBe(400);
+  }
+  await api(app,`items/${project.id}`,"PATCH",{goalIds:[]});
+  expect((await api(app,`items/${goal.id}`,"PATCH",{kind:"belief"})).status).toBe(200);
+  const destination=setup(); expect((await api(destination,"restore","POST",(await api(app,"backup")).body)).status).toBe(201);
+});
+
+test("bounded memory context retains the strongest ranked late record first",async()=>{
+  const app=setup({configured:true,rank:async(_,candidates)=>candidates.map(c=>({id:c.id,score:c.text.includes("Strongest late lesson")?100:1}))});
+  for(let n=0;n<21;n++)await api(app,"items","POST",{kind:"learning",title:`Earlier lesson ${n}`});
+  const strongest=(await api(app,"items","POST",{kind:"learning",title:"Strongest late lesson"})).body;
+  const context=(await api(app,"context?query=lesson")).body;
+  expect(context.items).toHaveLength(20); expect(context.items[0].id).toBe(strongest.id);
+});
+
+test("assistance omits old item history containing an excluded example while local history is retained", async () => {
+  const app = setup({configured:true,rank:async(_, candidates)=>candidates.map(c=>({id:c.id,score:1}))});
+  const upload=new FormData(); upload.set("mode","historical"); upload.append("files",new File(["The private orchard picnic.\nWatering daily helped."],"history.txt"));
+  const source=(await api(app,"upload","POST",upload)).body.sources[0]; await app.app.idle();
+  const example=(await api(app,"items","POST",{kind:"example",title:"Picnic",sourceId:source.id,quote:"The private orchard picnic."})).body;
+  const learning=(await api(app,"items","POST",{kind:"learning",title:"Watering",description:"The private orchard picnic.",sourceId:source.id,quote:"Watering daily helped."})).body;
+  await api(app,`items/${learning.id}`,"PATCH",{description:"Water regularly"});
+  await api(app,`items/${example.id}`,"PATCH",{hidden:true});
+  const context=(await api(app,"context?query=watering")).body;
+  expect(JSON.stringify(context)).not.toContain("The private orchard picnic.");
+  expect(context.items.map((item:any)=>item.id)).toContain(learning.id);
+  expect((await api(app,"workspace")).body.items.find((item:any)=>item.id===learning.id).history[0].description).toBe("The private orchard picnic.");
+});
+
+test("restore preserves a concurrent saved thought instead of replacing a changed workspace", async () => {
+  const app = setup(), backup = (await api(app, "backup")).body;
+  const bytes = Buffer.from("An unreferenced preserved original fixture.".repeat(50));
+  const data = bytes.toString("base64"), digest = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+  backup.files = Array.from({ length: 400 }, (_, index) => ({ path: `originals/fixture-${index}.txt`, data, digest }));
+  const restoring = api(app, "restore", "POST", backup);
+  await Bun.sleep(1);
+  const created = await api(app, "items", "POST", { kind: "idea", title: "Keep the thought saved during restore" });
+  expect(created.status).toBe(201);
+  const restored = await restoring; expect(restored.status).toBe(409);
+  const state = (await api(app, "workspace")).body;
+  expect(state.items.map((item: { id: string }) => item.id)).toContain(created.body.id);
+});
+
+test("hiding a memory during answer generation excludes its answer, citations and portable context", async () => {
+  let resume!: () => void, started!: () => void;
+  const waiting = new Promise<void>(resolve => { resume = resolve; }), generation = new Promise<void>(resolve => { started = resolve; });
+  const app = setup({ configured: true, rank: async (_, candidates) => candidates.map(candidate => ({ id: candidate.id, score: 1 })), answer: async (_, context) => { started(); await waiting; return { answer: "The orchard wallet incident explains your concern.", citationIds: context.citations.map(citation => citation.id) }; } });
+  const example = (await api(app, "items", "POST", { kind: "example", title: "Orchard wallet incident", event: "I lost my wallet at the orchard." })).body;
+  const pending = api(app, "ask", "POST", { question: "orchard" });
+  try {
+    await generation;
+    await api(app, `items/${example.id}`, "PATCH", { hidden: true }); resume();
+    const result = await pending; expect(result.status).toBe(200);
+    expect(JSON.stringify(result.body)).not.toContain("wallet");
+    expect(result.body.noPersonalExample).toBe(true); expect(result.body.context.items).toHaveLength(0); expect(result.body.citations).toHaveLength(0);
+  } finally { resume(); }
+});

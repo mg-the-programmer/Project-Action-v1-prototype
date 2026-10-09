@@ -14,14 +14,14 @@ Blocked by: 26
 
 #### Analyze an ongoing journal against available history
 
-- [ ] Current capture starts reflection and compares usable earlier passages and available confirmed knowledge without requiring baseline readiness or a complete Direction model.
+- [x] Current capture starts reflection and compares usable earlier passages and available confirmed knowledge without requiring baseline readiness or a complete Direction model.
 - [ ] Show match reasons and tentative interpretation with supplied current/earlier quotes; no match is an honest usable outcome.
-- [ ] Unconfirmed knowledge is not factual context; provide confirmed Direction/Persona/learnings/examples through the shared context boundary when available.
+- [x] Unconfirmed knowledge is not factual context; provide confirmed Direction/Persona/learnings/examples through the shared context boundary when available.
 - [ ] API and UI verify related/unrelated cases, partial coverage, English explanations and no automatic tasks during reflection.
 
 #### Add and resume linked follow-up journals
 
-- [ ] Each follow-up records the source that prompted it and shares the reflection while retaining independent original/text/state.
+- [x] Each follow-up records the source that prompted it and shares the reflection while retaining independent original/text/state.
 - [ ] Thread order, selected identity and follow-up relations survive reload and browser history.
 - [ ] No approved work appears while the owner is still reflecting; recorded follow-ups reuse the recording capability when available.
 - [ ] API/UI journeys cover multiple follow-ups, resumed threads, independent playback and corrected navigation.
@@ -32,3 +32,9 @@ Blocked by: 26
 
 - 2026-10-09 backend evidence: current journal uploads retain `promptedBy` source identity; invalid/missing prompts or another unfinished reflection are rejected before saving. Thread source order and independently saved originals survive restart. Explicitly recalled historical evidence remains in eligible analysis context even when follow-up wording has no lexical match. Reflection-mode provider item output cannot create automatic work. Three journeys in `organizer/reflection-api.test.ts` pass; all 43 organizer tests pass with 295 assertions and organizer TypeScript checks pass. Follow-up recording, browser history and visible UI acceptance remain pending; this slice stays claimed.
 
+
+## Implementation evidence — 2026-10-09
+
+Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are running, with all fixes assigned to one implementer.
+
+This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.

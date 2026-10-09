@@ -739,7 +739,7 @@
 .oa-fame-wall article {
   text-align: center;
   padding: 30px 22px;
-  background: #fffdf7;
+  background: var(--panel);
   border: 7px solid #e0d4b7;
   outline: 1px solid #d5c6a5;
   outline-offset: 3px;
@@ -769,7 +769,7 @@
   margin: 20px auto;
   text-align: center;
   padding: 40px;
-  background: #f7f3e8;
+  background: var(--panel);
   border-radius: 10px;
 }
 .oa-morning-sun {
@@ -786,7 +786,7 @@
   font-size: 19px;
   border: 0;
   padding: 0;
-  color: #6f7060;
+  color: var(--ink);
 }
 .oa-morning .oa-actions {
   justify-content: center;

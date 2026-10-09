@@ -41,12 +41,27 @@ export async function completeBackup(store: Store, app: Organizer): Promise<Back
 export async function restoreBackup(store: Store, app: Organizer, backup: unknown) {
   await app.idle();
   const current = store.read();
-  if(current.sources.length || current.items.length || current.links.length || current.threads.length || current.batches.length) throw new InputError("Restore only into an empty workspace. Your saved workspace has been preserved.",409);
+  if(current.sources.length || current.items.length || current.links.length || current.threads.length || current.batches.length || current.topics?.length || current.recreations?.length) throw new InputError("Restore only into an empty workspace. Your saved workspace has been preserved.",409);
   const b=backup as Backup;
   if(b?.format!=="project-action-complete-backup" || b.version!==1 || b.workspace?.version!==1 || !Array.isArray(b.files))throw new InputError("Choose a complete Project Action backup; metadata export cannot restore recordings.");
   const state=b.workspace;
   if(![state.sources,state.items,state.links,state.threads,state.batches].every(Array.isArray) || !Array.isArray(state.preferences?.sections))throw new InputError("The backup workspace is invalid.");
   const invalid=()=>{throw new InputError("The backup contains invalid workspace records.");};
+  for(const optional of [state.topics,state.recreations])if(optional!==undefined && !Array.isArray(optional))invalid();
+  const date=(value:unknown)=>typeof value==="string" && Number.isFinite(Date.parse(value));
+  const string=(value:unknown)=>typeof value==="string";
+  const stringIds=(value:unknown)=>value===undefined || Array.isArray(value) && value.every(string) && new Set(value).size===value.length;
+  const segments=(value:unknown)=>Array.isArray(value) && value.every(segment=>segment && string(segment.text) && Number.isFinite(segment.start) && segment.start>=0 && (segment.end===undefined || Number.isFinite(segment.end) && segment.end>=segment.start));
+  if(!Number.isInteger(state.revision) || state.revision<0)invalid();
+  if(state.baseline && (typeof state.baseline.ready!=="boolean" || state.baseline.markedAt!==undefined && !date(state.baseline.markedAt)))invalid();
+  for(const topic of state.topics || [])if(!topic || !string(topic.title) || !topic.title.trim() || !string(topic.description) || !date(topic.createdAt))invalid();
+  if(state.notion){
+    const notion=state.notion;
+    if(!Array.isArray(notion.selected) || typeof notion.syncOnOpen!=="boolean" || typeof notion.busy!=="boolean" || notion.selected.some(selection=>!selection || !/^[a-f0-9]{32}$/i.test(selection.id) || !["page","data_source","database"].includes(selection.type)) || new Set(notion.selected.map(selection=>selection.id)).size!==notion.selected.length)invalid();
+    for(const field of [notion.lastAttempt,notion.lastSuccess])if(field!==undefined && !date(field))invalid();
+    if(notion.error!==undefined && !string(notion.error))invalid();
+    if(notion.summary && [notion.summary.imported,notion.summary.updated,notion.summary.unchanged,notion.summary.excluded].some(n=>!Number.isInteger(n) || n<0))invalid();
+  }
   if(state.preferences.sections.some(section=>!homeSections.includes(section)) || new Set(state.preferences.sections).size!==state.preferences.sections.length)invalid();
   const prefs=state.preferences;
   if(typeof prefs.title!=="string" || !["light","dark","system"].includes(prefs.theme) || !["wide","comfortable"].includes(prefs.width) || !["comfortable","compact"].includes(prefs.density) || !["shown","hidden"].includes(prefs.sidebar))invalid();
@@ -54,6 +69,9 @@ export async function restoreBackup(store: Store, app: Organizer, backup: unknow
   const endpoints=new Set([...sourceIds,...itemIds,...(state.topics || []).map(t=>t?.id)]);
   for(const source of state.sources){
     if(!source || typeof source.text!=="string" || typeof source.title!=="string" || typeof source.digest!=="string" || !["journal","note"].includes(source.type) || !["historical","current","notion"].includes(source.origin) || !["saved","transcribing","analyzing","ready","failed","needs-transcript"].includes(source.status) || !Array.isArray(source.segments) || source.segments.some(segment=>typeof segment.text!=="string" || !Number.isFinite(segment.start) || segment.start<0) || source.threadId && !threadIds.has(source.threadId))invalid();
+    if(!date(source.createdAt) || !segments(source.segments) || source.batchId && !state.batches.some(batch=>batch?.id===source.batchId) || source.promptedBy && !sourceIds.has(source.promptedBy))invalid();
+    if(source.sourceVersion!==undefined && (!Number.isInteger(source.sourceVersion) || source.sourceVersion<1))invalid();
+    if(source.versions!==undefined && (!Array.isArray(source.versions) || source.versions.some(version=>!version || !string(version.text) || !string(version.digest) || !segments(version.segments) || !date(version.at) || !Number.isInteger(version.version) || version.version<1 || version.version>=(source.sourceVersion || 1)) || new Set(source.versions.map(version=>version.version)).size!==source.versions.length))invalid();
   }
   for(const item of state.items){
     if(!item || ![...kinds,"context"].includes(item.kind) || typeof item.title!=="string" || !item.title.trim() || typeof item.description!=="string" || typeof item.quote!=="string" || !["confirmed","suggested","dismissed"].includes(item.status) || !["Now","Next","Later"].includes(item.lane) || !Array.isArray(item.history) || typeof item.done!=="boolean" || typeof item.hidden!=="boolean" || item.sourceId && !sourceIds.has(item.sourceId))invalid();
@@ -63,14 +81,18 @@ export async function restoreBackup(store: Store, app: Organizer, backup: unknow
       const visited=new Set([item.id]);let ancestor=parent;
       while(ancestor){if(visited.has(ancestor.id))invalid();visited.add(ancestor.id);const ancestorId=ancestor.parentId;ancestor=state.items.find(p=>p.id===ancestorId)!;}
     }
-    if(item.topicIds?.some(id=>!state.topics?.some(t=>t.id===id)) || item.goalIds?.some(id=>!state.items.some(i=>i.id===id && i.kind==="goal")) || item.directionIds?.some(id=>!state.items.some(i=>i.id===id && i.kind==="goal")))invalid();
+    if(!date(item.createdAt) || !string(item.topic) || item.history.some(entry=>!entry || !string(entry.title) || !string(entry.description) || !date(entry.at)))invalid();
+    if(![item.topicIds,item.goalIds,item.directionIds].every(stringIds))invalid();
+    if(item.topicIds?.some(id=>!state.topics?.some(t=>t.id===id)) || item.goalIds?.some(id=>!state.items.some(i=>i.id===id && i.kind==="goal" && i.status==="confirmed" && !i.hidden && (i.directionType || "goal")==="goal")) || item.directionIds?.some(id=>!state.items.some(i=>i.id===id && i.kind==="goal" && i.status==="confirmed" && !i.hidden)))invalid();
+    if(item.nextTaskId && !state.items.some(task=>task.id===item.nextTaskId && task.kind==="task" && task.status==="confirmed" && task.parentId===item.id && !task.done))invalid();
+    if(item.sourceVersion!==undefined && (!item.sourceId || !Number.isInteger(item.sourceVersion) || !state.sources.some(source=>source.id===item.sourceId && (item.sourceVersion===(source.sourceVersion || 1) || source.versions?.some(version=>version.version===item.sourceVersion)))))invalid();
   }
   for(const link of state.links)if(!link || !endpoints.has(link.from) || !endpoints.has(link.to) || link.from===link.to || typeof link.label!=="string" || typeof link.reason!=="string" || !["suggested","confirmed","irrelevant"].includes(link.status) || !Array.isArray(link.comments))invalid();
   for(const thread of state.threads)if(!thread || !["reflecting","finished"].includes(thread.status) || typeof thread.title!=="string")invalid();
   for(const batch of state.batches)if(!batch || !Array.isArray(batch.sourceIds) || batch.sourceIds.some(id=>!sourceIds.has(id)))invalid();
-  for(const recreation of state.recreations || [])if(!state.items.some(i=>i.id===recreation.momentId && i.kind==="happy") || !["generating","ready","failed"].includes(recreation.status))invalid();
+  for(const recreation of state.recreations || [])if(!recreation || !state.items.some(i=>i.id===recreation.momentId && i.kind==="happy") || !["generating","ready","failed"].includes(recreation.status) || !string(recreation.scenario) || !string(recreation.prompt) || !date(recreation.createdAt) || recreation.status==="ready" && (!string(recreation.file) || !string(recreation.mimeType)))invalid();
   const ids=new Set<string>();
-  for(const entry of [...state.sources,...state.items,...state.links,...state.threads,...state.batches]){
+  for(const entry of [...state.sources,...state.items,...state.links,...state.threads,...state.batches,...state.topics || [],...state.recreations || []]){
     if(typeof entry.id!=="string" || !/^[\w-]+$/.test(entry.id) || ids.has(entry.id))throw new InputError("The backup contains invalid or repeated identities.");
     ids.add(entry.id);
   }
@@ -92,6 +114,9 @@ export async function restoreBackup(store: Store, app: Organizer, backup: unknow
   for(const source of state.sources)if(["saved","transcribing","analyzing"].includes(source.status)){source.status="failed";source.error="Backup processing was interrupted. Retry this saved source.";}
   for(const thread of state.threads)if(thread.busy){thread.busy=false;thread.error="Finish reflection again to retry.";}
   for(const recreation of state.recreations || [])if(recreation.status==="generating"){recreation.status="failed";recreation.error="Retry image generation.";}
-  store.update(s=>Object.assign(s,state));
+  store.update(s=>{
+    if(s.revision!==current.revision)throw new InputError("The workspace changed during restore. Your new saved changes are preserved; restore into an empty workspace after changes finish.",409);
+    Object.assign(s,state);
+  });
   return {restored:true,sources:state.sources.length,originals:decoded.size};
 }
