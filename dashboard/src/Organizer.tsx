@@ -222,8 +222,10 @@ export default function Organizer() {
       <button
         className="oa-text"
         onClick={() => {
-          const s = sourceById(id);
-          if (s) { setSourceModal(s); setModalVersion(version); }
+          const item = state?.items.find((entry) => entry.id === id);
+          const s = sourceById(id) || sourceById(item?.sourceId);
+          if (s) { setSourceModal(s); setModalVersion(version || item?.sourceVersion); }
+          else if (item) setModal(item);
         }}
       >
         {label} ↗
@@ -694,7 +696,7 @@ export default function Organizer() {
           </div>
         )}
         <div className="oa-actions">
-          {sourceButton(to?.id, "Revisit this moment", version)}
+          {sourceButton(to?.id || toItem?.id, "Revisit this moment", version)}
           {to && <button disabled={busy} onClick={async () => {
             const thread = state!.threads.find((entry) => entry.id === from?.threadId);
             if (thread?.busy) { setError("Wait for this reflection to finish organizing before adding a follow-up."); return; }
@@ -722,7 +724,7 @@ export default function Organizer() {
           <summary>What reminded me of this?</summary>
           <p>{l.label}</p>
           {l.fromQuote && <blockquote>{l.fromQuote}</blockquote>}
-          {sourceButton(from?.id, "Read this journal", l.fromVersion || fromItem?.sourceVersion)}
+          {sourceButton(from?.id || fromItem?.id, from ? "Read this journal" : "Inspect the saved statement", l.fromVersion || fromItem?.sourceVersion)}
         </details>
       </article>
     );
