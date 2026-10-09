@@ -1029,6 +1029,9 @@ export default function Organizer() {
               <article key={i.id} className="oa-review-card">
                 <span className="oa-badge">{labels[i.kind]}</span>
                 <h2>{i.title}</h2>
+                {i.topicPlacementReason && <p className="oa-muted">Suggested placement: {i.topicPlacementReason}</p>}
+                {!!i.topicIds?.length && <p>Existing topics: {i.topicIds.map(id=>state!.topics?.find(topic=>topic.id===id)?.title).filter(Boolean).join(" · ")}</p>}
+                {!!i.proposedTopics?.length && <p>Proposed new topics: {i.proposedTopics.map(topic=>topic.title).join(" · ")} — review before saving.</p>}
                 <p>{i.description}</p>
                 <blockquote>{i.quote}</blockquote>
                 {sourceButton(i.sourceId)}
@@ -1834,7 +1837,7 @@ export default function Organizer() {
                 title: String(f.get("title")),
                 description: String(f.get("description")),
                 kind: String(f.get("kind")),
-                ...(["learning", "example"].includes(String(f.get("kind"))) ? { topicIds: f.getAll("topicIds").map(String) } : {}),
+                ...(["learning", "example"].includes(String(f.get("kind"))) ? { topicIds: f.getAll("topicIds").map(String),newTopicTitles:f.getAll("newTopicSelection").map(index=>String(f.get(`newTopicTitle-${index}`) || "")) } : {}),
                 ...(String(f.get("kind")) === "example" ? { event: String(f.get("event") || ""), meaning: String(f.get("meaning") || ""), lesson: String(f.get("lesson") || ""), eventDate: String(f.get("eventDate") || ""), reuseEligible: f.has("reuseEligible") } : {}),
                 ...(["achievement", "happy"].includes(String(f.get("kind"))) ? { event: String(f.get("event") || ""), meaning: String(f.get("meaning") || ""), eventDate: String(f.get("eventDate") || "") } : {}),
                 ...(["project", "idea"].includes(String(f.get("kind"))) ? { currentState: String(f.get("currentState") || ""), outcome: String(f.get("outcome") || ""), motivation: String(f.get("motivation") || ""), nextTaskId: String(f.get("nextTaskId") || "") } : {}),
@@ -1898,6 +1901,8 @@ export default function Organizer() {
               />
             </label>
             {["learning", "example"].includes(modal.kind || "") && <fieldset className="oa-topic-picker"><legend>Learning topics</legend>{(state!.topics || []).map((topic) => <label className="oa-check" key={topic.id}><input type="checkbox" name="topicIds" value={topic.id} defaultChecked={modal.topicIds?.includes(topic.id)} />{topic.title}</label>)}{!state!.topics?.length && <p className="oa-muted">Create a topic in Learnings when you want to group this thought.</p>}</fieldset>}
+            {["learning","example"].includes(modal.kind || "") && modal.topicPlacementReason && <p className="oa-muted">Suggested placement: {modal.topicPlacementReason} Change the selections above to correct it.</p>}
+            {["learning","example"].includes(modal.kind || "") && existing?.status==="suggested" && !!modal.proposedTopics?.length && <fieldset className="oa-topic-picker"><legend>Review proposed new topics</legend><p className="oa-muted">Select a topic to create it with this thought. You can correct its name or leave it unselected.</p>{modal.proposedTopics.map((topic,index)=><div key={index}><label className="oa-check"><input type="checkbox" name="newTopicSelection" value={index} />Create this topic</label><label>Topic name<input name={`newTopicTitle-${index}`} defaultValue={topic.title} maxLength={300} /></label><p className="oa-muted">{topic.description}</p></div>)}</fieldset>}
             {modal.kind === "example" && <><label>What happened<textarea name="event" defaultValue={modal.event} rows={3} /></label><label>Why it mattered<textarea name="meaning" defaultValue={modal.meaning} rows={2} /></label><label>Lesson from this experience<textarea name="lesson" defaultValue={modal.lesson} rows={2} /></label><label>Actual event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label><label className="oa-check"><input type="checkbox" name="reuseEligible" defaultChecked={modal.reuseEligible !== false} />Allow this example in relevant assistance</label></>}
             {["achievement", "happy"].includes(modal.kind || "") && <><label>What happened<textarea name="event" defaultValue={modal.event} rows={3} /></label><label>Why this matters to you<textarea name="meaning" defaultValue={modal.meaning} rows={2} /></label><label>Actual event date (leave blank if unknown)<input type="date" name="eventDate" defaultValue={modal.eventDate} /></label><p className="oa-muted">Keep a real event in your own words. Illustration details do not become part of the original memory.</p></>}
             {["project", "idea"].includes(modal.kind || "") && <><label>Current state<textarea name="currentState" defaultValue={modal.currentState} rows={2} /></label><label>Desired outcome<textarea name="outcome" defaultValue={modal.outcome} rows={2} /></label><label>Why you started<textarea name="motivation" defaultValue={modal.motivation} rows={2} /></label><label>One next task<select name="nextTaskId" defaultValue={modal.nextTaskId || ""}><option value="">No task selected</option>{tasks.filter((task) => task.parentId === modal.id && !task.done).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label></>}

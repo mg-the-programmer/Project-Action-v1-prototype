@@ -8,9 +8,9 @@ import type { Providers } from "./providers";
 
 const providers: Providers = { configured: true, analyze: async () => ({ items: [], links: [] }), transcribe: async () => ({ text: "", segments: [] }) };
 const apps: ReturnType<typeof createApplication>[] = [], directories: string[] = [];
-function setup(memory?: MemoryProvider) {
+function setup(memory?: MemoryProvider,analysis:Providers=providers) {
   const directory = mkdtempSync(join(tmpdir(), "organizer-review-fixes-")); directories.push(directory);
-  const app = createApplication(directory, providers, { memory }); apps.push(app); return app;
+  const app = createApplication(directory, analysis, { memory }); apps.push(app); return app;
 }
 async function api(app: ReturnType<typeof setup>, path: string, method = "GET", body?: unknown) {
   const response = await app.fetch(new Request("http://127.0.0.1:3011/api/" + path, { method, body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body), headers: body instanceof FormData ? undefined : { "Content-Type": "application/json" } }));
@@ -19,6 +19,20 @@ async function api(app: ReturnType<typeof setup>, path: string, method = "GET", 
 afterEach(async () => {
   for (const app of apps) { await app.app.idle(); app.store.close(); } apps.length = 0;
   for (const directory of directories) { if (!resolve(directory).startsWith(join(tmpdir(), "organizer-review-fixes-"))) throw new Error("Unsafe fixture path"); rmSync(directory, { recursive: true, force: true }); } directories.length = 0;
+});
+
+test("AI learning placement receives the topic catalog and proposes correctable existing and new topics",async()=>{
+  let suppliedCatalog:any[]=[];
+  const analysis:Providers={...providers,analyze:async(sources,_context,_items,_mode,_feedback,catalog)=>{
+    suppliedCatalog=catalog || [];
+    return {items:[{kind:"learning",title:"Water regularly",description:"Keep a daily watering habit",sourceId:sources[0].id,quote:sources[0].text,topic:"Gardening",topicIds:suppliedCatalog.map(topic=>topic.id),proposedTopics:[{title:"Consistency",description:"Steady habits over time"}],topicPlacementReason:"The saved Gardening topic fits this practical lesson; Consistency captures the habit."}],links:[]};
+  }};
+  const app=setup(undefined,analysis), gardening=(await api(app,"topics","POST",{title:"Gardening",description:"Growing plants"})).body;
+  const form=new FormData();form.set("mode","historical");form.set("text","Watering daily helped the tomato garden.");await api(app,"upload","POST",form);await app.app.idle();
+  const state=(await api(app,"workspace")).body,proposal=state.items[0];
+  expect(suppliedCatalog[0].id).toBe(gardening.id);expect(proposal.topicIds).toEqual([gardening.id]);expect(proposal.topicPlacementReason).toContain("Gardening");expect(proposal.proposedTopics[0].title).toBe("Consistency");expect(state.topics).toHaveLength(1);
+  const accepted=await api(app,`items/${proposal.id}`,"PATCH",{status:"confirmed",topicIds:[gardening.id],newTopicTitles:["Consistency"]});expect(accepted.status).toBe(200);
+  const final=(await api(app,"workspace")).body;expect(final.topics).toHaveLength(2);expect(accepted.body.topicIds).toEqual([gardening.id,final.topics[1].id]);
 });
 
 test("ongoing reflection exposes semantic recall degradation without failing saved journals",async()=>{

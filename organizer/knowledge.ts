@@ -2,7 +2,8 @@ import { id, now, type Item, type Workspace } from "./model";
 import { InputError } from "./service";
 import type { Store } from "./store";
 
-export function knowledgeFields(item: Item, patch: Partial<Item>, state: Workspace) {
+export type KnowledgePatch=Partial<Item>&{newTopicTitles?:string[]};
+export function knowledgeFields(item: Item, patch: KnowledgePatch, state: Workspace) {
   for(const field of ["event","meaning","lesson","eventDate"] as const)if(patch[field]!==undefined){
     if(typeof patch[field]!=="string" || patch[field]!.length>20000)throw new InputError("Personal memory fields must be text.");
     item[field]=patch[field]!.trim();
@@ -13,6 +14,16 @@ export function knowledgeFields(item: Item, patch: Partial<Item>, state: Workspa
     if(!Array.isArray(patch.topicIds) || patch.topicIds.some(value=>typeof value!=="string" || !state.topics?.some(topic=>topic.id===value)))throw new InputError("Choose saved learning topics.");
     item.topicIds=[...new Set(patch.topicIds)];
   }
+  if(patch.newTopicTitles!==undefined){
+    if(!Array.isArray(patch.newTopicTitles) || patch.newTopicTitles.length>10 || patch.newTopicTitles.some(title=>typeof title!=="string" || !title.trim() || title.length>300) || (patch.status || item.status)!=="confirmed")throw new InputError("Review up to ten named learning topics before saving this thought.");
+    state.topics ||= []; item.topicIds ||= [];
+    for(const value of patch.newTopicTitles){
+      const title=value.trim();
+      let topic=state.topics.find(topic=>topic.title.toLowerCase()===title.toLowerCase());
+      if(!topic){topic={id:id(),title,description:item.proposedTopics?.find(proposed=>proposed.title.toLowerCase()===title.toLowerCase())?.description || "",createdAt:now()};state.topics.push(topic);}
+      if(!item.topicIds.includes(topic.id))item.topicIds.push(topic.id);
+    }
+  }
 }
 export class Knowledge {
   constructor(readonly store:Store){
@@ -21,6 +32,7 @@ export class Knowledge {
       for(const item of state.items){
         if(item.topicIds)continue;
         item.topicIds=[];
+        if(item.status!=="confirmed")continue;
         for(const title of (item.topic || "").split(",").map(t=>t.trim()).filter(Boolean)){
           let topic=state.topics.find(t=>t.title.toLowerCase()===title.toLowerCase());
           if(!topic){topic={id:id(),title,description:"",createdAt:now()};state.topics.push(topic);}

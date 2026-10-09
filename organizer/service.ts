@@ -12,7 +12,7 @@ import {
   type Workspace,
 } from "./model";
 import { validateAnalysis, type Providers } from "./providers";
-import { knowledgeFields } from "./knowledge";
+import { knowledgeFields, type KnowledgePatch } from "./knowledge";
 import { directionFields } from "./direction";
 import { eligibleItems, eligibleSources, type Memory } from "./memory";
 import { achievementRejected, endpointEvidence, endpointSource, evidenceSource } from "./evidence";
@@ -432,6 +432,7 @@ export class Organizer {
         assistance.items,
         mode,
         state.links,
+        state.topics,
       );
       this.store.update((s) => {
         this.requireCurrentEvidence(s, [...current, ...context]);
@@ -549,6 +550,7 @@ export class Organizer {
           assistance.items,
           "organize",
           state.links,
+          state.topics,
         );
         this.store.update((s) => {
           this.requireCurrentEvidence(s, [...current, ...context]);
@@ -579,7 +581,7 @@ export class Organizer {
       }
     });
   }
-  addItem(patch: Partial<Item>) {
+  addItem(patch: KnowledgePatch) {
     if (!patch.title?.trim() || !kinds.includes(patch.kind as any))
       throw new InputError("Choose a category and a concrete English title.");
     const source = patch.sourceId ? this.source(patch.sourceId) : undefined;
@@ -672,7 +674,7 @@ export class Organizer {
         !state.items.some(task => task.id === item.nextTaskId && task.kind === "task" && task.status === "confirmed" && task.parentId === item.id && !task.done)))
       throw new InputError("Choose an unfinished task belonging to this project or idea.");
   }
-  editItem(itemId: string, patch: Partial<Item>) {
+  editItem(itemId: string, patch: KnowledgePatch) {
     return this.store.update((s) => {
       const item = s.items.find((i) => i.id === itemId);
       if (!item) throw new InputError("Item not found.", 404);

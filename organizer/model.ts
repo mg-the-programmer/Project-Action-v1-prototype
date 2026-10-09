@@ -62,6 +62,8 @@ export type Item = {
   eventDate?: string;
   reuseEligible?: boolean;
   topicIds?: string[];
+  proposedTopics?: {title:string;description:string}[];
+  topicPlacementReason?: string;
   id: string;
   kind: Kind | "context";
   proposalKind?: Kind | "context";
