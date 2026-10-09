@@ -1,8 +1,10 @@
 import { join } from "node:path";
 import { mkdirSync, readdirSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { InputError, type Organizer } from "./service";
 import { now, kinds, homeSections, type Workspace } from "./model";
 import type { Store } from "./store";
+import { endpointSource } from "./evidence";
 
 type BackupFile = { path: string; data: string; digest: string };
 type Backup = { format: "project-action-complete-backup"; version: 1; createdAt: string; workspace: Workspace; files: BackupFile[] };
@@ -82,14 +84,24 @@ export async function restoreBackup(store: Store, app: Organizer, backup: unknow
       while(ancestor){if(visited.has(ancestor.id))invalid();visited.add(ancestor.id);const ancestorId=ancestor.parentId;ancestor=state.items.find(p=>p.id===ancestorId)!;}
     }
     if(!date(item.createdAt) || !string(item.topic) || item.history.some(entry=>!entry || !string(entry.title) || !string(entry.description) || !date(entry.at)))invalid();
+    if(item.proposedTopics!==undefined && (!Array.isArray(item.proposedTopics) || item.proposedTopics.some(topic=>!topic || !string(topic.title) || !topic.title.trim() || !string(topic.description))))invalid();
+    if(item.topicPlacementReason!==undefined && !string(item.topicPlacementReason))invalid();
     if(![item.topicIds,item.goalIds,item.directionIds].every(stringIds))invalid();
     if(item.topicIds?.some(id=>!state.topics?.some(t=>t.id===id)) || item.goalIds?.some(id=>!state.items.some(i=>i.id===id && i.kind==="goal" && i.status==="confirmed" && !i.hidden && (i.directionType || "goal")==="goal")) || item.directionIds?.some(id=>!state.items.some(i=>i.id===id && i.kind==="goal" && i.status==="confirmed" && !i.hidden)))invalid();
     if(item.nextTaskId && !state.items.some(task=>task.id===item.nextTaskId && task.kind==="task" && task.status==="confirmed" && task.parentId===item.id && !task.done))invalid();
     if(item.sourceVersion!==undefined && (!item.sourceId || !Number.isInteger(item.sourceVersion) || !state.sources.some(source=>source.id===item.sourceId && (item.sourceVersion===(source.sourceVersion || 1) || source.versions?.some(version=>version.version===item.sourceVersion)))))invalid();
   }
-  for(const link of state.links)if(!link || !endpoints.has(link.from) || !endpoints.has(link.to) || link.from===link.to || typeof link.label!=="string" || typeof link.reason!=="string" || !["suggested","confirmed","irrelevant"].includes(link.status) || !Array.isArray(link.comments))invalid();
-  for(const thread of state.threads)if(!thread || !["reflecting","finished"].includes(thread.status) || typeof thread.title!=="string")invalid();
-  for(const batch of state.batches)if(!batch || !Array.isArray(batch.sourceIds) || batch.sourceIds.some(id=>!sourceIds.has(id)))invalid();
+  for(const link of state.links){
+    if(!link || !endpoints.has(link.from) || !endpoints.has(link.to) || link.from===link.to || typeof link.label!=="string" || typeof link.reason!=="string" || !string(link.fromQuote) || !string(link.toQuote) || !["suggested","confirmed","irrelevant"].includes(link.status) || !Array.isArray(link.comments) || link.comments.some(comment=>!comment || !string(comment.text) || !date(comment.at)))invalid();
+    if(link.history!==undefined && (!Array.isArray(link.history) || link.history.some(entry=>!entry || !string(entry.label) || !string(entry.reason) || !["suggested","confirmed","irrelevant"].includes(entry.status) || !date(entry.at))))invalid();
+    for(const [endpoint,version] of [[link.from,link.fromVersion],[link.to,link.toVersion]] as const){
+      if(version===undefined)continue;
+      const source=endpointSource(state,endpoint),item=state.items.find(item=>item.id===endpoint);
+      if(!Number.isInteger(version) || version<1 || (source?!((source.sourceVersion || 1)===version || source.versions?.some(snapshot=>snapshot.version===version)):!item || version>item.history.length+1))invalid();
+    }
+  }
+  for(const thread of state.threads)if(!thread || !["reflecting","finished"].includes(thread.status) || typeof thread.title!=="string" || !date(thread.createdAt) || thread.busy!==undefined && typeof thread.busy!=="boolean")invalid();
+  for(const batch of state.batches)if(!batch || !string(batch.title) || !date(batch.createdAt) || !Array.isArray(batch.sourceIds) || batch.sourceIds.some(id=>!sourceIds.has(id)))invalid();
   for(const recreation of state.recreations || [])if(!recreation || !state.items.some(i=>i.id===recreation.momentId && i.kind==="happy") || !["generating","ready","failed"].includes(recreation.status) || !string(recreation.scenario) || !string(recreation.prompt) || !date(recreation.createdAt) || recreation.status==="ready" && (!string(recreation.file) || !string(recreation.mimeType)))invalid();
   const ids=new Set<string>();
   for(const entry of [...state.sources,...state.items,...state.links,...state.threads,...state.batches,...state.topics || [],...state.recreations || []]){
@@ -110,7 +122,14 @@ export async function restoreBackup(store: Store, app: Organizer, backup: unknow
     const existing=Bun.file(join(store.directory,path));
     if(await existing.exists() && digest(new Uint8Array(await existing.arrayBuffer()))!==digest(bytes))throw new InputError("A restore file conflicts with an existing original. The workspace is preserved.",409);
   }
-  for(const [path,bytes] of decoded)await Bun.write(join(store.directory,path),bytes);
+  if(store.read().revision!==current.revision)throw new InputError("The workspace changed during restore. Your new saved changes are preserved.",409);
+  for(const [path,bytes] of decoded){
+    try{await writeFile(join(store.directory,path),bytes,{flag:"wx"});}
+    catch(error){
+      if((error as NodeJS.ErrnoException).code!=="EEXIST")throw error;
+      if(digest(new Uint8Array(await Bun.file(join(store.directory,path)).arrayBuffer()))!==digest(bytes))throw new InputError("A restore file conflicts with an existing original. The workspace is preserved.",409);
+    }
+  }
   for(const source of state.sources)if(["saved","transcribing","analyzing"].includes(source.status)){source.status="failed";source.error="Backup processing was interrupted. Retry this saved source.";}
   for(const thread of state.threads)if(thread.busy){thread.busy=false;thread.error="Finish reflection again to retry.";}
   for(const recreation of state.recreations || [])if(recreation.status==="generating"){recreation.status="failed";recreation.error="Retry image generation.";}

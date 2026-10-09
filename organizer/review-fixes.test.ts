@@ -21,6 +21,20 @@ afterEach(async () => {
   for (const directory of directories) { if (!resolve(directory).startsWith(join(tmpdir(), "organizer-review-fixes-"))) throw new Error("Unsafe fixture path"); rmSync(directory, { recursive: true, force: true }); } directories.length = 0;
 });
 
+test("backup rejects malformed nested records and nonexistent evidence versions",async()=>{
+  const app=setup(),project=(await api(app,"items","POST",{kind:"project",title:"Orchard plan"})).body,topic=(await api(app,"topics","POST",{title:"Gardening"})).body;
+  const link=(await api(app,"links","POST",{from:project.id,to:topic.id,label:"Applies learning"})).body;
+  const valid=(await api(app,"backup")).body;
+  const variants=[
+    {...valid.workspace,links:[{...link,comments:[null]}]},
+    {...valid.workspace,links:[{...link,fromVersion:99}]},
+    {...valid.workspace,items:[{...project,topicIds:"missing"}]},
+    {...valid.workspace,items:[{...project,proposedTopics:[{title:null,description:null}]}]},
+  ];
+  for(const workspace of variants){const target=setup();expect((await api(target,"restore","POST",{...valid,workspace})).status).toBe(400);expect((await api(target,"workspace")).body.items).toHaveLength(0);}
+  const target=setup();expect((await api(target,"restore","POST",valid)).status).toBe(201);
+});
+
 test("AI learning placement receives the topic catalog and proposes correctable existing and new topics",async()=>{
   let suppliedCatalog:any[]=[];
   const analysis:Providers={...providers,analyze:async(sources,_context,_items,_mode,_feedback,catalog)=>{
