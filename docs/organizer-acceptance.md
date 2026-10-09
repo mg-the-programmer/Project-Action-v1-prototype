@@ -94,3 +94,15 @@ All three implementer worktrees were removed after verifying their tips were mer
 - Owner-provided mixed-language journal, follow-up and reviewed task journey, plus sustained-use acceptance.
 
 Every active ticket retains its acceptance checklist. Tickets with these outstanding checks stay claimed, with implementation evidence recorded; they are not resolved on build/API evidence alone.
+
+## Runtime incident — 2026-10-09
+
+The dashboard on port 3000 forwards requests to the organizer on port 3011. The listener was verified as Bun PID 43504, started on 2026-10-08. Both addresses returned the old workspace shape and 404 for `/api/notion`; the current source contains the missing Notion routes. Six preserved sources reported transcription HTTP 400, with no source or reflection jobs active. The Python service on port 8000 is a separate Insights backend.
+
+The smallest saved recording has an M4A container header but a stored `.mp4` filename and `video/mp4` MIME type. Its existing outgoing transcription request reproduced HTTP 400 with a format rejection. Sending the same bytes as a byte-backed M4A File with `audio/mp4` returned HTTP 200, a nonempty transcript and 14 timestamped segments. This probe did not save a transcript or alter the original. It establishes the combined corrected request; it does not isolate filename, MIME type and byte backing individually.
+
+Browser control again timed out opening/binding the actual port-3000 page, including `Emulation.setFocusEmulationEnabled`. Rendered verification remains pending. Backend restart remains subject to the previously requested approval after automatic review rejected the earlier restart command with “blocked by policy.”
+
+Fix `03c6635` is merged into the integration branch. Main-workspace verification passes 82 tests with 567 assertions, backend typechecking and the frontend production build. Three API diagnostics journeys (37 assertions) verify safe provider HTTP hints, processing/request logs, failure/retry recovery, serialized M4A multipart normalization and unchanged original audio/metadata. Fresh Standards and Spec reviews report no significant findings. JSON logs omit journal text, titles, filenames, query strings, credentials and raw provider response messages; routine successful polling stays quiet. The page now explicitly requests the supplied SVG favicon.
+
+The temporary diagnostics worktree remains at `D:/Personal Projects/organizer-diagnostics`: automatic approval review rejected removing its verified dependency junctions with “blocked by policy,” without further explanation. Main dependencies and the worktree remain intact; cleanup is pending.

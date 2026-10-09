@@ -39,3 +39,7 @@ Blocked by: None
 Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are clear at afc7665 after one implementer completed all reported fixes. Final main-workspace verification passes 79 tests / 530 assertions, server/frontend typechecks and production build.
 
 This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.
+
+## Runtime diagnostics evidence — 2026-10-09
+
+Fix 03c6635 adds safe source/reflection processing logs, provider HTTP status and fixed hints, and byte-backed outbound M4A normalization. Three isolated API journeys verify failure/retry, log privacy and unchanged original audio/metadata; main verification passes 82 tests / 567 assertions plus typechecks/build. A real saved recording returned HTTP 400 with its old MP4 request, then HTTP 200 and 14 segments with the corrected M4A request; no transcript was stored by that probe. Stale-backend restart/retry approval and actual browser recording/playback remain pending. See docs/organizer-acceptance.md for the runtime incident.

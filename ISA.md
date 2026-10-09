@@ -72,3 +72,9 @@ The owner explicitly approved API/browser boundaries with substituted external s
 
 Configured live chat, synthetic English transcription with real timestamp output, and a narrow English-query/Tamil-memory semantic fixture passed without importing fixtures into the workspace. Owner-provided mixed-language audio/corpus and live Notion/image acceptance remain pending. Automatic approval review blocked the command to restart the existing local app; the verified old listener was preserved while explicit restart approval was requested.
 
+### Runtime incident — 2026-10-09
+
+The owner reported Notion 404s and missing backend logs on port 3000. Verified forwarding to the stale Bun listener on 3011 (PID 43504, started 2026-10-08) explains the missing route. Six original recordings remain preserved after transcription HTTP 400. A real saved M4A container sent with its existing MP4 request reproduced the provider's format rejection; the same bytes sent as a byte-backed M4A file returned HTTP 200 and 14 timestamped segments without changing the workspace.
+
+At `03c6635`, the integration branch includes outbound-only M4A normalization, safe backend request/source/reflection diagnostics, typed provider HTTP hints and an explicit favicon. Main-workspace checks pass 82 tests / 567 assertions, server typechecking and production build. Originals, filenames and MIME metadata remain intact. Restart/retry approval is pending following the earlier automatic-review rejection; rendered acceptance remains pending because browser control still times out. No overall ticket acceptance is claimed from this incident fix.
+
