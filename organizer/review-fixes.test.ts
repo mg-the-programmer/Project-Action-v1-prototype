@@ -21,6 +21,22 @@ afterEach(async () => {
   for (const directory of directories) { if (!resolve(directory).startsWith(join(tmpdir(), "organizer-review-fixes-"))) throw new Error("Unsafe fixture path"); rmSync(directory, { recursive: true, force: true }); } directories.length = 0;
 });
 
+test("word timestamps omit hidden passage overlaps without removing repeated words from an unrelated cue",async()=>{
+  const secret="I lost my wallet at the orchard.",useful="I found my wallet while watering at the orchard.";
+  const secretWords=secret.split(" "),usefulWords=useful.split(" ");
+  const segments=[...secretWords.map((text,index)=>({text,start:index,end:index+0.5})),{text:"unalignable provider token",start:8,end:9},...usefulWords.map((text,index)=>({text,start:20+index,end:20+index+0.5}))];
+  let proposeCue=false;
+  const app=setup({configured:true,rank:async(_,candidates)=>candidates.map(candidate=>({id:candidate.id,score:1}))},{...providers,analyze:async(sources)=>({items:proposeCue?[{kind:"cue",title:"Watering at the orchard",description:"A useful separate passage",sourceId:sources[0].id,quote:useful}]:[],links:[]})});
+  const form=new FormData();form.set("mode","historical");form.append("files",new File([JSON.stringify({text:secret+"\n"+useful,segments})],"word-timing.json"));
+  const source=(await api(app,"upload","POST",form)).body.sources[0];await app.app.idle();
+  const example=(await api(app,"items","POST",{kind:"example",title:"Private wallet event",sourceId:source.id,quote:secret})).body;await api(app,`items/${example.id}`,"PATCH",{hidden:true});
+  const context=(await api(app,"context?query=watering")).body,portable=JSON.parse(JSON.stringify(context));
+  expect(portable.sources[0].segments.map((segment:any)=>segment.text)).toEqual(usefulWords);expect(portable.sources[0].segments[0].start).toBe(20);expect(portable.sources[0].text).not.toContain(secret);
+  proposeCue=true;await api(app,`sources/${source.id}/retry`,"POST");await app.app.idle();
+  const state=(await api(app,"workspace")).body;expect(state.items.find((item:any)=>item.kind==="cue").start).toBe(20);
+  expect((await api(app,`sources/${source.id}`)).body.segments).toEqual(segments);
+});
+
 test("a rejected pinned source event leaves another achievement from the same note eligible",async()=>{
   let enabled=false,sourceTarget="";
   const analysis:Providers={...providers,analyze:async(sources,_context,items,mode)=>({items:[],links:mode!=="recall"?[]:enabled?items.filter(item=>item.kind==="achievement").map(item=>({from:sources[0].id,to:item.id,label:"Earlier completion",reason:"Revisit this event if helpful",fromQuote:sources[0].text,toQuote:item.quote})):sourceTarget?[{from:sources[0].id,to:sourceTarget,label:"Earlier map",reason:"Revisit the map if helpful",fromQuote:sources[0].text,toQuote:"I shared my map with three growers."}]:[]})};

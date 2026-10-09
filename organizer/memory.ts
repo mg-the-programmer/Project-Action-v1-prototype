@@ -12,6 +12,7 @@ export interface MemoryProvider {
 function excludedQuotes(state:Workspace){return [...new Set(state.items.filter(i=>i.kind==="example" && (i.hidden || i.status==="dismissed" || i.reuseEligible===false)).flatMap(item=>[item,...item.history].flatMap(entry=>[entry.quote,entry.event].filter((text):text is string=>typeof text==="string" && !!text.trim()).flatMap(text=>[text,text.replace(/^#{1,6}\s+/gm,"")]))))];}
 export function assistanceText(state:Workspace,text:string){
   for(const quote of excludedQuotes(state)){
+    if(!quote.trim())continue;
     const pattern=quote.trim().split(/\s+/u).map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("\\s+");
     text=text.replace(new RegExp(pattern,"gu"),"[Memory withheld from assistance]");
   }
@@ -30,9 +31,34 @@ export function eligibleItems(state:Workspace){
     return safe;
   });
 }
+function assistanceSegments(state:Workspace,source:Source){
+  const text=source.text.replace(/\s+/gu," ").trim();
+  const withheld:{start:number;end:number}[]=[];
+  for(const quote of excludedQuotes(state)){
+    const normalized=quote.replace(/\s+/gu," ").trim();
+    if(!normalized)continue;
+    let start=text.indexOf(normalized);
+    while(start>=0){withheld.push({start,end:start+normalized.length});start=text.indexOf(normalized,start+normalized.length);}
+  }
+  let cursor=0;
+  return source.segments.filter(segment=>{
+    const passage=segment.text.replace(/\s+/gu," ").trim();
+    if(!passage)return false;
+    let start=text.indexOf(passage,cursor);
+    // Align in transcript order with whole word boundaries. Unmatched provider tokens
+    // cannot safely establish a passage location and stay out of assistance context.
+    while(start>=0 && (
+      /^[\p{L}\p{N}]/u.test(passage) && /[\p{L}\p{N}]$/u.test(text.slice(0,start)) ||
+      /[\p{L}\p{N}]$/u.test(passage) && /^[\p{L}\p{N}]/u.test(text.slice(start+passage.length))
+    ))start=text.indexOf(passage,start+1);
+    if(start<0)return false;
+    const end=start+passage.length;cursor=end;
+    return !withheld.some(range=>start<range.end && end>range.start);
+  });
+}
 export function eligibleSources(state:Workspace):Source[]{
   return state.sources.filter(s=>s.text.trim()).map(source=>{
-    return {id:source.id,type:source.type,origin:source.origin,title:assistanceText(state,source.title),text:assistanceText(state,source.text),createdAt:source.createdAt,digest:source.digest,status:source.status,sourceVersion:source.sourceVersion,threadId:source.threadId,promptedBy:source.promptedBy,audioFile:source.audioFile,audioType:source.audioType,recordedAt:source.recordedAt,contextDigest:Bun.hash(JSON.stringify([source.text,source.segments])).toString(),segments:source.segments.filter(segment=>assistanceText(state,segment.text)===segment.text)};
+    return {id:source.id,type:source.type,origin:source.origin,title:assistanceText(state,source.title),text:assistanceText(state,source.text),createdAt:source.createdAt,digest:source.digest,status:source.status,sourceVersion:source.sourceVersion,threadId:source.threadId,promptedBy:source.promptedBy,audioFile:source.audioFile,audioType:source.audioType,recordedAt:source.recordedAt,contextDigest:Bun.hash(JSON.stringify([source.text,source.segments])).toString(),segments:assistanceSegments(state,source)};
   });
 }
 const lexical=(query:string,candidates:Candidate[])=>{
