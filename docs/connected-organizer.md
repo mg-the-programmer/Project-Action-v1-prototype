@@ -43,9 +43,9 @@ Ask and portable context use confirmed eligible memory. Configured semantic retr
 The Bun server loads the existing root `.env`:
 
 - `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_BASE_URL`: journal analysis through the configured OpenAI-compatible chat provider.
-- `ELEVENLABS_API_KEY`: authenticated Scribe v2 transcription when available.
+- `OPENAI_API_KEY` and `OPENAI_BASE_URL`: authenticated Whisper transcription through the configured OpenAI-compatible `/audio/transcriptions` endpoint, using model `whisper-1` and `verbose_json` with timestamped segments. The same existing key serves chat and transcription; a compatible chat endpoint must also support Whisper.
 - Recordings are sent as byte-backed multipart files. A detected M4A container imported with an MP4 filename uses `.m4a` and `audio/mp4` only in the transcription request; its saved original and displayed metadata remain unchanged. Other formats keep their request filename and type.
-- Otherwise `OPENAI_API_KEY`, `OPENAI_BASE_URL`, optional `OPENAI_TRANSCRIPTION_MODEL` (default `whisper-1`): the provider's transcription endpoint. A compatible chat endpoint does not guarantee transcription support.
+- The organizer always uses Whisper for recordings, even if `ELEVENLABS_API_KEY` is present. `OPENAI_TRANSCRIPTION_MODEL` does not override `whisper-1`. Without `OPENAI_API_KEY`, transcription is shown as unconfigured; recordings remain saved and accept a supplied transcript.
 - `SUPABASE_URL`, `SUPABASE_KEY`: optional import of existing knowledge.
 - `OPENAI_EMBEDDING_MODEL`: optional semantic memory model; defaults to `text-embedding-3-large` with 1536 dimensions through the configured OpenAI-compatible endpoint.
 - `OPENAI_IMAGE_MODEL`: optional runtime recreation model through the configured OpenAI-compatible endpoint. Without it, Happy mornings remains available and image generation shows its setup requirement.

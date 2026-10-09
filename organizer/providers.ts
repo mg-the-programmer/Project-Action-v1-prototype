@@ -190,31 +190,11 @@ Items: {kind: project|idea|learning|question|example|task|belief|goal|achievemen
     const upload = new File([bytes], uploadName, {type:isM4A ? "audio/mp4" : file.type});
     const form = new FormData();
     form.append("file", upload);
-    if (process.env.ELEVENLABS_API_KEY) {
-      form.append("model_id", "scribe_v2");
-      const response = await this.transport(
-        "https://api.elevenlabs.io/v1/speech-to-text",
-        {
-          method: "POST",
-          headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY },
-          body: form,
-          signal: AbortSignal.timeout(180000),
-        },
-      );
-      const result = await responseJson(response, "Transcription");
-      return {
-        text: String(result.text || ""),
-        segments: (result.words || [])
-          .filter((w: any) => w.type === "word" && Number.isFinite(w.start))
-          .map((w: any) => ({ text: w.text, start: w.start, end: w.end })),
-      };
-    }
-    // Use the configured authenticated provider; captcha tokens from the old CLI are not reusable credentials.
     if (!process.env.OPENAI_API_KEY)
       throw new Error(
-        "Audio is saved. Add a transcript or configure an authenticated transcription provider to continue.",
+        "Audio is saved. Configure OPENAI_API_KEY for Whisper transcription, or add a transcript to continue.",
       );
-    form.append("model", process.env.OPENAI_TRANSCRIPTION_MODEL || "whisper-1");
+    form.append("model", "whisper-1");
     form.append("response_format", "verbose_json");
     const response = await this.transport(
       `${(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "")}/audio/transcriptions`,

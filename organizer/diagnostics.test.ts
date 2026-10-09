@@ -26,8 +26,8 @@ test("failed transcription reports safe HTTP guidance and stage logs, and saved 
   providers.configured = true;
   const app = createApplication(directory, providers, {memory:{configured:false,rank:async()=>[]}});
   applications.push(app);
-  const previous = process.env.ELEVENLABS_API_KEY;
-  process.env.ELEVENLABS_API_KEY = "fixture-key";
+  const previous = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = "fixture-key";
   try {
     const form = new FormData();
     form.append("files", new File(["fictional audio"], "private-title.wav", {type:"audio/wav"}));
@@ -57,7 +57,7 @@ test("failed transcription reports safe HTTP guidance and stage logs, and saved 
     for (const secret of ["private-title", "secret-query", "secret provider", "fictional audio", "orchard", "fixture-key"])
       expect(logs).not.toContain(secret);
   } finally {
-    if(previous === undefined) delete process.env.ELEVENLABS_API_KEY; else process.env.ELEVENLABS_API_KEY = previous;
+    if(previous === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = previous;
     logging.mockRestore();
   }
 });
@@ -133,7 +133,7 @@ test("an M4A recording named MP4 transcribes with a byte-backed M4A request whil
   });
   providers.configured = true;
   const app = createApplication(directory,providers,{memory:{configured:false,rank:async()=>[]}});applications.push(app);
-  const previous = process.env.ELEVENLABS_API_KEY;process.env.ELEVENLABS_API_KEY="fixture-key";
+  const previous = process.env.OPENAI_API_KEY;process.env.OPENAI_API_KEY="fixture-key";
   try {
     const form = new FormData();form.append("files",new File([bytes],"private-recording.mp4",{type:"video/mp4"}));
     const saved = await app.fetch(new Request("http://127.0.0.1:3011/api/upload",{method:"POST",body:form}));
@@ -148,6 +148,6 @@ test("an M4A recording named MP4 transcribes with a byte-backed M4A request whil
     expect(original.status).toBe(200);
     expect(Buffer.from(await original.arrayBuffer()).equals(bytes)).toBe(true);
   } finally {
-    if(previous===undefined)delete process.env.ELEVENLABS_API_KEY;else process.env.ELEVENLABS_API_KEY=previous;
+    if(previous===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=previous;
   }
 });

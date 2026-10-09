@@ -44,8 +44,9 @@ export function createApplication(
           ...store.read(),
           configuration: {
             ai: providers.configured,
-            transcription:
-              !!process.env.OPENAI_API_KEY || !!process.env.ELEVENLABS_API_KEY,
+            transcription: !!process.env.OPENAI_API_KEY,
+            transcriptionProvider: "openai-compatible",
+            transcriptionModel: "whisper-1",
             notion: notion.provider.configured,
             images: images.provider.configured,
             storage: "this-computer",
