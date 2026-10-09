@@ -29,6 +29,7 @@ Blocked by: 45
 ## Comments
 
 - Published from approved grouped plan on 2026-10-09; earlier tracker IDs remain unchanged.
+- API evidence on 2026-10-09: `organizer/achievement-api.test.ts` covers owner-entered and original-source achievements, relevant semantic recall, unsupported/unconfirmed/unrelated counterexamples, irrelevance and restoration, actual versus unknown dates, saved project evidence, historical note refresh and restart. Generic confirmed owner entries cite their saved record with a revision pin; sourced entries retain their original source version. The configured provider receives current evidence without item histories, explicit achievement fields and truthful date instructions. `bun test organizer`: 62 tests / 431 assertions passing; organizer TypeScript and whitespace checks passed. Wall/buddy rendered journeys, audio replay and live-provider checks remain pending, so acceptance is not fully closed.
 
 
 ## Implementation evidence — 2026-10-09

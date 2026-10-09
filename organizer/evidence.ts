@@ -1,4 +1,4 @@
-import { evidenceExists, type Source, type Workspace } from "./model";
+import { evidenceExists, type Item, type Source, type Workspace } from "./model";
 
 // Quote boundaries may vary between analyses. The original sentences touched by
 // a quote identify its evidence; additional sentences are additional evidence.
@@ -27,12 +27,29 @@ export function endpointSource(state: Workspace, endpoint: string) {
 export function evidenceSource(source: Source, version?: number): Source {
   if (version === undefined || version === (source.sourceVersion || 1)) return source;
   const snapshot = source.versions?.find(snapshot => snapshot.version === version);
-  return snapshot ? { ...source, text: snapshot.text, segments: snapshot.segments } : { ...source, text: "", segments: [] };
+  return snapshot ? { ...source, text: snapshot.text, segments: snapshot.segments, sourceVersion: version } : { ...source, text: "", segments: [] };
+}
+
+export function ownerEntrySource(item: Item, version = item.history.length + 1): Source {
+  const entry = version === item.history.length + 1 ? item : item.history[version - 1];
+  const text = entry && !entry.sourceId
+    ? [entry.quote, entry.title, entry.description, entry.event, entry.meaning, entry.lesson]
+        .filter(value => typeof value === "string" && value.trim()).join("\n")
+    : "";
+  return { id: item.id, title: entry?.title || item.title, type: "note", origin: "historical", text,
+    createdAt: item.createdAt, digest: "owner-entry", segments: [], status: "ready", sourceVersion: version };
+}
+
+export function achievementRejected(state: Workspace, item: Item) {
+  const text = item.sourceId ? item.quote : ownerEntrySource(item).text;
+  return state.links.some(link => link.status === "irrelevant" &&
+    (link.to === item.id || link.to === item.sourceId) && evidenceExists(text, link.toQuote));
 }
 
 export function endpointEvidence(state: Workspace, endpoint: string, quote: string, version?: number) {
   const source = endpointSource(state, endpoint);
   const item = state.items.find(item => item.id === endpoint);
+  if (item && !item.sourceId) return evidenceExists(ownerEntrySource(item, version).text, quote);
   return !!source && (!item || evidenceExists(item.quote, quote)) &&
     evidenceExists(evidenceSource(source, version ?? item?.sourceVersion).text, quote);
 }
