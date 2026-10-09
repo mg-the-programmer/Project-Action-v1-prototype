@@ -14,7 +14,7 @@ import { achievementRejected, endpointEvidence, evidenceSource, ownerEntrySource
 import { directionFields } from "./direction";
 import { eligibleItems, eligibleSources } from "./memory";
 
-import { ProviderFailure, type FailureReason } from "./diagnostics";
+import { diagnostic, failureMetadata, ProviderFailure, type FailureReason } from "./diagnostics";
 
 export type Analysis = { items: Partial<Item>[]; links: Partial<Connection>[] };
 export interface Providers {
@@ -196,15 +196,25 @@ Items: {kind: project|idea|learning|question|example|task|belief|goal|achievemen
       );
     form.append("model", "whisper-1");
     form.append("response_format", "verbose_json");
-    const response = await this.transport(
-      `${(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "")}/audio/transcriptions`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-        body: form,
-        signal: AbortSignal.timeout(600000),
-      },
-    );
+    const url = `${(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "")}/audio/transcriptions`;
+    const signal = AbortSignal.timeout(600000);
+    const request: RequestInit = {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+      body: form,
+      signal,
+    };
+    let response: Response;
+    try {
+      response = await this.transport(url, request);
+    } catch (error) {
+      if (failureMetadata(error).reason !== "connection" || signal.aborted) throw error;
+      await Bun.sleep(500);
+      signal.throwIfAborted();
+      diagnostic("transcription.retry", {attempt:2,reason:"connection"});
+      // Bun's keepalive:false disables connection reuse for this single recovery attempt.
+      response = await this.transport(url, {...request,keepalive:false});
+    }
     const result = await responseJson(response, "Transcription");
     return {
       text: String(result.text || ""),

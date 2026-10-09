@@ -467,7 +467,9 @@ export class Organizer {
             : failedStage === "transcribing"
               ? failure.reason === "timeout"
                 ? "Transcription timed out. Your recording is saved; retry, or add a transcript."
-                : "Transcription could not complete. Your recording is saved; check transcription configuration, retry, or add a transcript."
+                : failure.reason === "connection"
+                  ? "Transcription could not connect to the provider. Your recording is saved; check your connection, retry, or add a transcript."
+                  : "Transcription could not complete. Your recording is saved; check transcription configuration, retry, or add a transcript."
               : "Analysis could not complete. Your source is saved; check analysis configuration, retry, or organize manually.";
         }
       });
