@@ -21,6 +21,55 @@ afterEach(async () => {
   for (const directory of directories) { if (!resolve(directory).startsWith(join(tmpdir(), "organizer-review-fixes-"))) throw new Error("Unsafe fixture path"); rmSync(directory, { recursive: true, force: true }); } directories.length = 0;
 });
 
+test("a rejected pinned source event leaves another achievement from the same note eligible",async()=>{
+  let enabled=false,sourceTarget="";
+  const analysis:Providers={...providers,analyze:async(sources,_context,items,mode)=>({items:[],links:mode!=="recall"?[]:enabled?items.filter(item=>item.kind==="achievement").map(item=>({from:sources[0].id,to:item.id,label:"Earlier completion",reason:"Revisit this event if helpful",fromQuote:sources[0].text,toQuote:item.quote})):sourceTarget?[{from:sources[0].id,to:sourceTarget,label:"Earlier map",reason:"Revisit the map if helpful",fromQuote:sources[0].text,toQuote:"I shared my map with three growers."}]:[]})};
+  const app=setup({configured:true,rank:async(_,candidates)=>candidates.map(candidate=>({id:candidate.id,score:1}))},analysis);
+  const note=async(text:string)=>{const form=new FormData();form.set("mode","historical");form.append("files",new File([text],"Events aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md"));const saved=(await api(app,"upload","POST",form)).body.sources[0];await app.app.idle();return saved;};
+  const firstEvent="I shared my map with three growers.",secondEvent="I completed my first marathon.",source=await note(`# Events\n\n${firstEvent}\n${secondEvent}`);
+  const first=(await api(app,"items","POST",{kind:"achievement",title:"Orchard map",sourceId:source.id,quote:firstEvent})).body;
+  const second=(await api(app,"items","POST",{kind:"achievement",title:"First marathon",sourceId:source.id,quote:secondEvent})).body;
+  const reflect=async(text:string)=>{const thread=(await api(app,"threads","POST",{title:"Current feeling"})).body;const form=new FormData();form.set("mode","current");form.set("threadId",thread.id);form.set("text",text);const journal=(await api(app,"upload","POST",form)).body.sources[0];await app.app.idle();return journal;};
+  sourceTarget=source.id;await reflect("I feel I never finish anything.");
+  const rejected=(await api(app,"workspace")).body.links[0];
+  await api(app,`links/${rejected.id}`,"PATCH",{status:"irrelevant",comment:"Do not use the map event as encouragement."});
+  await note("# Events\n\nI later helped organize a shorter race.");enabled=true;
+  await reflect("I feel stuck finishing useful things today.");
+  const state=(await api(app,"workspace")).body;expect(state.links).toHaveLength(2);expect(state.links.some((link:any)=>link.to===first.id)).toBe(false);expect(state.links[1].to).toBe(second.id);expect(state.links[0].toVersion).toBe(1);
+});
+
+test("retry masks excluded current and historical passages in retrieval, analysis and feedback while retaining useful text",async()=>{
+  for(const mode of ["historical","current"]){
+    const ranked:any[]=[],analyzed:any[]=[];
+    const analysis:Providers={...providers,analyze:async(...args)=>{analyzed.push(args);return {items:[],links:[]};}};
+    const app=setup({configured:true,rank:async(query,candidates)=>{ranked.push({query,candidates});return candidates.map(candidate=>({id:candidate.id,score:1}));}},analysis);
+    const earlier=new FormData();earlier.set("mode","historical");earlier.set("text","Watering seedlings helped last week.");const older=(await api(app,"upload","POST",earlier)).body.sources[0];await app.app.idle();
+    const thread=mode==="current"?(await api(app,"threads","POST",{title:"Current garden reflection"})).body:undefined;
+    const phrase="I lost my wallet at the orchard.",form=new FormData();form.set("mode",mode);form.set("text",phrase+"\nWatering daily helped the garden.");if(thread)form.set("threadId",thread.id);
+    const source=(await api(app,"upload","POST",form)).body.sources[0];await app.app.idle();if(thread)await api(app,`threads/${thread.id}/finish`,"POST",{manual:true});
+    const example=(await api(app,"items","POST",{kind:"example",title:"Private event",sourceId:source.id,quote:phrase})).body;
+    await api(app,`items/${example.id}`,"PATCH",{reuseEligible:false});
+    const link=(await api(app,"links","POST",{from:source.id,to:older.id,label:phrase,reason:phrase})).body;
+    await api(app,`links/${link.id}`,"PATCH",{status:"irrelevant",comment:phrase});ranked.length=0;analyzed.length=0;
+    await api(app,`sources/${source.id}/retry`,"POST");await app.app.idle();
+    expect(JSON.stringify(ranked)).not.toContain(phrase);expect(JSON.stringify(analyzed)).not.toContain(phrase);expect(JSON.stringify(analyzed)).toContain("Watering daily helped the garden.");
+    const original=(await api(app,`sources/${source.id}`)).body;expect(original.status).toBe("ready");expect(original.text).toContain(phrase);expect((await api(app,"workspace")).body.links.find((entry:any)=>entry.id===link.id).comments[0].text).toBe(phrase);
+  }
+});
+
+test("hidden source headings and filename metadata stay local and never enter assistance candidates",async()=>{
+  const ranked:any[]=[];
+  const app=setup({configured:true,rank:async(query,candidates)=>{ranked.push({query,candidates});return candidates.map(candidate=>({id:candidate.id,score:1}));}});
+  const phrase="I lost my wallet at the orchard.",form=new FormData();form.set("mode","historical");form.append("files",new File([`# ${phrase}\n\nWatering daily helped the garden.`],`${phrase}.md`));
+  const source=(await api(app,"upload","POST",form)).body.sources[0];await app.app.idle();
+  const example=(await api(app,"items","POST",{kind:"example",title:"Private orchard memory",sourceId:source.id,quote:`# ${phrase}`})).body;
+  await api(app,`items/${example.id}`,"PATCH",{hidden:true});ranked.length=0;
+  const context=(await api(app,"context?query=watering")).body;
+  expect(JSON.stringify(context)).not.toContain(phrase);expect(JSON.stringify(ranked)).not.toContain(phrase);
+  expect(context.sources[0].fileName).toBeUndefined();expect(context.sources[0].identityWarning).toBeUndefined();
+  const original=(await api(app,`sources/${source.id}`)).body;expect(original.title).toBe(phrase);expect(original.fileName).toBe(`${phrase}.md`);expect(original.text).toContain(phrase);
+});
+
 test("rejected achievement encouragement survives owner edits and restart until its reminder is restored",async()=>{
   let achievementId="";
   const memory:MemoryProvider={configured:true,rank:async(_,candidates)=>candidates.filter(candidate=>candidate.id===achievementId).map(candidate=>({id:candidate.id,score:1}))};

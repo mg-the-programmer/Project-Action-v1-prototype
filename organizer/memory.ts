@@ -1,4 +1,4 @@
-import { words, evidenceExists, type Item, type Source, type Workspace } from "./model";
+import { words, evidenceExists, type Item, type Source, type Workspace, type Connection } from "./model";
 import { InputError } from "./service";
 import type { Store } from "./store";
 
@@ -9,29 +9,30 @@ export interface MemoryProvider {
   rank(query:string,candidates:Candidate[]):Promise<{id:string;score:number}[]>;
   answer?(question:string,context:MemoryContext):Promise<{answer:string;citationIds:string[]}>;
 }
-function excludedQuotes(state:Workspace){return state.items.filter(i=>i.kind==="example" && (i.hidden || i.status==="dismissed" || i.reuseEligible===false) && i.quote).map(i=>i.quote);}
+function excludedQuotes(state:Workspace){return [...new Set(state.items.filter(i=>i.kind==="example" && (i.hidden || i.status==="dismissed" || i.reuseEligible===false)).flatMap(item=>[item,...item.history].flatMap(entry=>[entry.quote,entry.event].filter((text):text is string=>typeof text==="string" && !!text.trim()).flatMap(text=>[text,text.replace(/^#{1,6}\s+/gm,"")]))))];}
+export function assistanceText(state:Workspace,text:string){
+  for(const quote of excludedQuotes(state)){
+    const pattern=quote.trim().split(/\s+/u).map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("\\s+");
+    text=text.replace(new RegExp(pattern,"gu"),"[Memory withheld from assistance]");
+  }
+  return text;
+}
+export function assistanceFeedback(state:Workspace):Connection[]{
+  return state.links.map(link=>({id:link.id,from:link.from,to:link.to,status:link.status,origin:link.origin,fromVersion:link.fromVersion,toVersion:link.toVersion,label:assistanceText(state,link.label),reason:assistanceText(state,link.reason),fromQuote:assistanceText(state,link.fromQuote),toQuote:assistanceText(state,link.toQuote),comments:link.comments.map(comment=>({...comment,text:assistanceText(state,comment.text)}))}));
+}
 export function eligibleItems(state:Workspace){
   const exclusions=excludedQuotes(state);
   return state.items.filter(i=>i.status==="confirmed" && !i.hidden && (i.kind!=="example" || i.reuseEligible!==false) && !exclusions.some(quote=>evidenceExists(i.quote,quote) || evidenceExists(quote,i.quote))).map(item=>{
-    const safe:Item={...item,history:[]};
-    for(const field of ["title","description","event","meaning","lesson","quote","topic","currentState","outcome","motivation","finishCriteria","theme"] as const){
-      if(typeof safe[field]==="string")for(const quote of exclusions){
-        const pattern=quote.trim().split(/\s+/u).map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("\\s+");
-        safe[field]=safe[field]!.replace(new RegExp(pattern,"gu"),"[Memory withheld from assistance]");
-      }
+    const safe:Item={...item,history:[],proposedTopics:undefined};
+    for(const field of ["title","description","event","meaning","lesson","quote","topic","topicPlacementReason","currentState","outcome","motivation","finishCriteria","theme"] as const){
+      if(typeof safe[field]==="string")safe[field]=assistanceText(state,safe[field]!);
     }
     return safe;
   });
 }
 export function eligibleSources(state:Workspace):Source[]{
-  const exclusions=excludedQuotes(state);
   return state.sources.filter(s=>s.text.trim()).map(source=>{
-    let text=source.text;
-    for(const quote of exclusions){
-      const pattern=quote.trim().split(/\s+/u).map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("\\s+");
-      text=text.replace(new RegExp(pattern,"gu"),"[Memory withheld from assistance]");
-    }
-    return {...source,text,contextDigest:Bun.hash(JSON.stringify([source.text,source.segments])).toString(),segments:source.segments.filter(segment=>!exclusions.some(quote=>quote.includes(segment.text.trim()) || segment.text.includes(quote))),versions:undefined};
+    return {id:source.id,type:source.type,origin:source.origin,title:assistanceText(state,source.title),text:assistanceText(state,source.text),createdAt:source.createdAt,digest:source.digest,status:source.status,sourceVersion:source.sourceVersion,threadId:source.threadId,promptedBy:source.promptedBy,audioFile:source.audioFile,audioType:source.audioType,recordedAt:source.recordedAt,contextDigest:Bun.hash(JSON.stringify([source.text,source.segments])).toString(),segments:source.segments.filter(segment=>assistanceText(state,segment.text)===segment.text)};
   });
 }
 const lexical=(query:string,candidates:Candidate[])=>{

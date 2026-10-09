@@ -14,7 +14,7 @@ import {
 import { validateAnalysis, type Providers } from "./providers";
 import { knowledgeFields, type KnowledgePatch } from "./knowledge";
 import { directionFields } from "./direction";
-import { eligibleItems, eligibleSources, type Memory } from "./memory";
+import { eligibleItems, eligibleSources, assistanceFeedback, assistanceText, type Memory } from "./memory";
 import { achievementRejected, endpointEvidence, endpointSource, evidenceSource } from "./evidence";
 import { knownSourceDate, markdownIdentity, markdownTitle } from "./markdown";
 
@@ -421,8 +421,8 @@ export class Organizer {
       });
       const state = this.store.read();
       const current = source.threadId
-        ? state.sources.filter((s) => s.threadId === source.threadId && s.text)
-        : [source];
+        ? eligibleSources(state).filter((s) => s.threadId === source.threadId)
+        : eligibleSources(state).filter((s)=>s.id===sourceId);
       const assistance = await this.reflectionContext(state, current);
       const context = assistance.sources;
       const mode = source.origin === "current" ? "recall" : "organize";
@@ -431,8 +431,8 @@ export class Organizer {
         context,
         assistance.items,
         mode,
-        state.links,
-        state.topics,
+        assistanceFeedback(state),
+        state.topics?.map(topic=>({...topic,title:assistanceText(state,topic.title),description:assistanceText(state,topic.description)})),
       );
       this.store.update((s) => {
         this.requireCurrentEvidence(s, [...current, ...context]);
@@ -549,8 +549,8 @@ export class Organizer {
           context,
           assistance.items,
           "organize",
-          state.links,
-          state.topics,
+          assistanceFeedback(state),
+          state.topics?.map(topic=>({...topic,title:assistanceText(state,topic.title),description:assistanceText(state,topic.description)})),
         );
         this.store.update((s) => {
           this.requireCurrentEvidence(s, [...current, ...context]);
