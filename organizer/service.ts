@@ -18,6 +18,8 @@ import { eligibleItems, eligibleSources, assistanceFeedback, assistanceText, typ
 import { achievementRejected, endpointEvidence, endpointSource, evidenceSource } from "./evidence";
 import { knownSourceDate, markdownIdentity, markdownTitle } from "./markdown";
 
+import { diagnostic, failureMetadata, ProviderFailure } from "./diagnostics";
+
 export class InputError extends Error {
   constructor(
     message: string,
@@ -54,6 +56,8 @@ export class Organizer {
   enqueue(key: string, work: () => Promise<void>) {
     if (this.jobs.has(key)) return;
     this.jobs.add(key);
+    if (this.store.read().sources.some(source => source.id === key))
+      diagnostic("source.queued", {sourceId:key});
     this.pending.push(async () => {
       try {
         await work();
@@ -399,6 +403,7 @@ export class Organizer {
           x.status = "transcribing";
           x.error = undefined;
         });
+        diagnostic("source.stage", {sourceId,stage:"transcribing"});
         const result = await this.providers.transcribe(
           Bun.file(join(this.store.directory, "audio", source.audioFile)),
           source.fileName || source.audioFile,
@@ -419,6 +424,7 @@ export class Organizer {
         x.status = "analyzing";
         x.error = undefined;
       });
+      diagnostic("source.stage", {sourceId,stage:"analyzing"});
       const state = this.store.read();
       const current = source.threadId
         ? eligibleSources(state).filter((s) => s.threadId === source.threadId)
@@ -448,13 +454,15 @@ export class Organizer {
         x.memoryCoverage = assistance.coverage;
         x.error = undefined;
       });
+      diagnostic("source.completed", {sourceId});
     } catch (error) {
+      diagnostic("source.failed", {sourceId,stage:this.source(sourceId).status,...failureMetadata(error)});
       this.store.update((s) => {
         const x = s.sources.find((s) => s.id === sourceId);
         if (x) {
           const failedStage = x.status;
           x.status = "failed";
-          x.error = error instanceof InputError ? error.message : failedStage === "transcribing"
+          x.error = error instanceof InputError || error instanceof ProviderFailure ? error.message : failedStage === "transcribing"
             ? "Transcription could not complete. Your recording is saved; check transcription configuration, retry, or add a transcript."
             : "Analysis could not complete. Your source is saved; check analysis configuration, retry, or organize manually.";
         }
@@ -538,7 +546,9 @@ export class Organizer {
       t.error = undefined;
     });
     if (manual) return;
+    diagnostic("thread.queued", {threadId});
     this.enqueue("thread-" + threadId, async () => {
+      diagnostic("thread.stage", {threadId,stage:"analyzing"});
       try {
         const state = this.store.read(),
           current = eligibleSources(state).filter((s) => s.threadId === threadId),
@@ -569,12 +579,14 @@ export class Organizer {
           t.memoryCoverage = assistance.coverage;
           t.error = undefined;
         });
+        diagnostic("thread.completed", {threadId});
       } catch (error) {
+        diagnostic("thread.failed", {threadId,stage:"analyzing",...failureMetadata(error)});
         this.store.update((s) => {
           const t = s.threads.find((t) => t.id === threadId)!;
           t.busy = false;
           t.error =
-            error instanceof InputError
+            error instanceof InputError || error instanceof ProviderFailure
               ? error.message
               : "Could not organize this reflection. Your journals are saved; check analysis configuration, retry, or organize manually.";
         });

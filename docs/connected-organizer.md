@@ -4,6 +4,10 @@
 
 Run `bun run app:start` from the repository root and open `http://127.0.0.1:3011/?view=Home`. The command builds the React frontend and starts the Bun server on the local computer. Stop that terminal with Ctrl+C before starting another instance. Restarting preserves sources, reviewed knowledge, project tasks, priorities, connection decisions and Home preferences.
 
+The organizer backend logs appear in the terminal running Bun, independently of the Python/FastAPI terminal used for Insights. When launched in the background, inspect that process's configured output/error log files. The dashboard development server on port 3000 forwards `/api` requests to the organizer on port 3011; changing backend code requires restarting that Bun process. A missing `/api/notion/open` route indicates an older backend or the wrong server, rather than a Notion credential failure.
+
+Console logs contain JSON events for source queueing, transcription/analysis stages, completion/failure, reflection processing and API responses. Successful workspace/Notion/baseline polling is omitted. Events include local record identities, elapsed request time, HTTP status and fixed provider-failure categories where available. They omit journal text, titles, filenames, query strings, provider response messages and credentials. The app does not create persistent content logs. Known provider failures display a safe HTTP status and a fixed hint about model availability, format, credentials or quota; unknown errors retain the generic retry/manual guidance. Originals remain saved after a failure.
+
 On the first launch, import your historical library or create a journal. The real workspace starts empty; fictional prototype examples are not inserted automatically. **Bring in existing knowledge** reads the configured Supabase entries without modifying them. This imports text, rather than reconstructing audio that was never stored in those entries.
 
 ## Historical knowledge flow
@@ -40,6 +44,7 @@ The Bun server loads the existing root `.env`:
 
 - `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_BASE_URL`: journal analysis through the configured OpenAI-compatible chat provider.
 - `ELEVENLABS_API_KEY`: authenticated Scribe v2 transcription when available.
+- Recordings are sent as byte-backed multipart files. A detected M4A container imported with an MP4 filename uses `.m4a` and `audio/mp4` only in the transcription request; its saved original and displayed metadata remain unchanged. Other formats keep their request filename and type.
 - Otherwise `OPENAI_API_KEY`, `OPENAI_BASE_URL`, optional `OPENAI_TRANSCRIPTION_MODEL` (default `whisper-1`): the provider's transcription endpoint. A compatible chat endpoint does not guarantee transcription support.
 - `SUPABASE_URL`, `SUPABASE_KEY`: optional import of existing knowledge.
 - `OPENAI_EMBEDDING_MODEL`: optional semantic memory model; defaults to `text-embedding-3-large` with 1536 dimensions through the configured OpenAI-compatible endpoint.

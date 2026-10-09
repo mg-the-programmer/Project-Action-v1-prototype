@@ -14,6 +14,8 @@ import { achievementRejected, endpointEvidence, evidenceSource, ownerEntrySource
 import { directionFields } from "./direction";
 import { eligibleItems, eligibleSources } from "./memory";
 
+import { ProviderFailure, type FailureReason } from "./diagnostics";
+
 export type Analysis = { items: Partial<Item>[]; links: Partial<Connection>[] };
 export interface Providers {
   configured: boolean;
@@ -31,15 +33,29 @@ export interface Providers {
   ): Promise<{ text: string; segments: Segment[] }>;
 }
 
-async function responseJson(response: Response, service: string) {
-  if (!response.ok)
-    throw new Error(
-      `${service} could not complete this request (HTTP ${response.status}). Check its configuration, then retry.`,
-    );
+async function responseJson(response: Response, service: "Transcription" | "Journal analysis") {
+  if (!response.ok) {
+    let reason: FailureReason = response.status === 401 || response.status === 403 ? "authentication"
+      : response.status === 429 ? "quota" : response.status === 415 ? "format"
+      : response.status === 404 ? "configuration" : "request";
+    // Read only known machine-readable fields; provider messages may echo private inputs or credentials.
+    try {
+      const payload = await response.json();
+      const code = payload?.error?.code ?? payload?.detail?.status;
+      const parameter = payload?.error?.param;
+      if (reason === "request") {
+        if (["model_not_found","invalid_model","unsupported_model"].includes(code) || parameter === "model" || parameter === "model_id") reason = "model";
+        else if (["unsupported_format","invalid_file_format","unsupported_response_format"].includes(code) || parameter === "file" || parameter === "response_format") reason = "format";
+        else if (["insufficient_quota","quota_exceeded","rate_limit_exceeded"].includes(code)) reason = "quota";
+      }
+    } catch { /* Missing/invalid error details still preserve the HTTP status. */ }
+    throw new ProviderFailure(service, response.status, reason);
+  }
   return response.json();
 }
 export class ConfiguredProviders implements Providers {
   configured = !!process.env.OPENAI_API_KEY;
+  constructor(private readonly transport: (url: string, init?: RequestInit) => Promise<Response> = fetch) {}
   async analyze(
     sources: Source[],
     context: Source[],
@@ -131,7 +147,7 @@ Items: {kind: project|idea|learning|question|example|task|belief|goal|achievemen
         },
       ],
     };
-    const response = await fetch(
+    const response = await this.transport(
       `${(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "")}/chat/completions`,
       {
         method: "POST",
@@ -165,11 +181,18 @@ Items: {kind: project|idea|learning|question|example|task|belief|goal|achievemen
     return parsed;
   }
   async transcribe(file: Blob, name: string) {
+    // Snapshot the saved recording for multipart upload; retain its stored name, MIME and bytes.
+    // Some imported M4A containers arrive named MP4. Normalize only that known outbound container.
+    const bytes = await file.arrayBuffer();
+    const header = new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength));
+    const isM4A = header.length >= 12 && new TextDecoder().decode(header.subarray(4, 12)) === "ftypM4A ";
+    const uploadName = isM4A ? name.replace(/\.[^.]*$/, "") + ".m4a" : name;
+    const upload = new File([bytes], uploadName, {type:isM4A ? "audio/mp4" : file.type});
     const form = new FormData();
-    form.append("file", file, name);
+    form.append("file", upload);
     if (process.env.ELEVENLABS_API_KEY) {
       form.append("model_id", "scribe_v2");
-      const response = await fetch(
+      const response = await this.transport(
         "https://api.elevenlabs.io/v1/speech-to-text",
         {
           method: "POST",
@@ -193,7 +216,7 @@ Items: {kind: project|idea|learning|question|example|task|belief|goal|achievemen
       );
     form.append("model", process.env.OPENAI_TRANSCRIPTION_MODEL || "whisper-1");
     form.append("response_format", "verbose_json");
-    const response = await fetch(
+    const response = await this.transport(
       `${(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "")}/audio/transcriptions`,
       {
         method: "POST",

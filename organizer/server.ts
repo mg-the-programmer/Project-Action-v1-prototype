@@ -10,6 +10,8 @@ import { Knowledge } from "./knowledge";
 import { NotionSync, ConfiguredNotion, type NotionProvider } from "./notion";
 import { Memory, ConfiguredMemory, type MemoryProvider } from "./memory";
 
+import { diagnostic, requestRoute } from "./diagnostics";
+
 const root = resolve(import.meta.dir, "..");
 export function createApplication(
   directory = join(root, ".local", "organizer"),
@@ -341,7 +343,19 @@ export function createApplication(
       );
     }
   }
-  return { store, app, fetch: fetchRequest };
+  async function loggedRequest(request: Request) {
+    const started = performance.now();
+    const response = await fetchRequest(request);
+    const path = new URL(request.url).pathname;
+    const polling = request.method === "GET" && ["/api/workspace", "/api/notion", "/api/baseline"].includes(path);
+    if (path.startsWith("/api/") && (!polling || response.status >= 400))
+      diagnostic(response.status >= 400 ? "request.failed" : "request.completed", {
+        method: ["GET","POST","PATCH","PUT","DELETE","HEAD","OPTIONS"].includes(request.method) ? request.method : "OTHER",
+        route:requestRoute(path),status:response.status,durationMs:Math.round(performance.now()-started),
+      });
+    return response;
+  }
+  return { store, app, fetch: loggedRequest };
 }
 export function startApplication(settings: {directory?:string;port?:number;providers?:Providers} = {}) {
   const port=settings.port ?? Number(process.env.PORT || 3011);
