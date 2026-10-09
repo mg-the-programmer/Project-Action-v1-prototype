@@ -198,11 +198,14 @@ Items: {kind: project|idea|learning|question|example|task|belief|goal|achievemen
     form.append("response_format", "verbose_json");
     const url = `${(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "")}/audio/transcriptions`;
     const signal = AbortSignal.timeout(600000);
-    const request: RequestInit = {
+    const request: RequestInit & { timeout: false } = {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
       body: form,
       signal,
+      // Whisper can stay silent past Bun's five-minute socket idle limit.
+      // The shared AbortSignal still bounds both attempts to ten minutes.
+      timeout: false,
     };
     let response: Response;
     try {
