@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createApplication } from "./server";
-import type { MemoryProvider } from "./memory";
+import { ConfiguredMemory, type MemoryProvider } from "./memory";
 import type { Providers } from "./providers";
 
 const providers: Providers = { configured: true, analyze: async () => ({ items: [], links: [] }), transcribe: async () => ({ text: "", segments: [] }) };
@@ -19,6 +19,20 @@ async function api(app: ReturnType<typeof setup>, path: string, method = "GET", 
 afterEach(async () => {
   for (const app of apps) { await app.app.idle(); app.store.close(); } apps.length = 0;
   for (const directory of directories) { if (!resolve(directory).startsWith(join(tmpdir(), "organizer-review-fixes-"))) throw new Error("Unsafe fixture path"); rmSync(directory, { recursive: true, force: true }); } directories.length = 0;
+});
+
+test("configured multilingual recall ranks faithful Tamil query matches without forcing unrelated anecdotes",async()=>{
+  const transport:ConstructorParameters<typeof ConfiguredMemory>[0]=async(input,init)=>{
+    const body=JSON.parse(String(init?.body));
+    if(String(input).endsWith("/chat/completions"))return Response.json({choices:[{message:{content:JSON.stringify({queries:["I feel anxious about a presentation.","விளக்கக்காட்சி பற்றி பதற்றமாக உணர்கிறேன்."]})}}]});
+    const vector=(text:string)=>text.includes("விளக்கக்காட்சி")?[0,1,0]:text.includes("Cooking")?[0.22,0,0.975]:[1,0,0];
+    return Response.json({data:body.input.map((text:string,index:number)=>({index,embedding:vector(text)}))});
+  };
+  const app=setup(new ConfiguredMemory(transport,true));
+  const presentation=(await api(app,"items","POST",{kind:"example",title:"விளக்கக்காட்சி",event:"நான் விளக்கக்காட்சி வழங்கினேன்."})).body;
+  const cooking=(await api(app,"items","POST",{kind:"example",title:"Cooking",event:"I cooked dinner."})).body;
+  const context=(await api(app,"context?query="+encodeURIComponent("I feel anxious about a presentation."))).body;
+  expect(context.coverage.method).toBe("semantic memory");expect(context.items.map((item:any)=>item.id)).toContain(presentation.id);expect(context.items.map((item:any)=>item.id)).not.toContain(cooking.id);
 });
 
 test("duplicate recordings reject newly supplied transcript material before any batch saves",async()=>{
