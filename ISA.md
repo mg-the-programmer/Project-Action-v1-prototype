@@ -62,3 +62,13 @@ Implement the approved 25-slice grouped plan against the full 134-story spec. Ac
 
 The run uses implementer worktrees and integration review as requested by implement-spec. The inherited API seam is approved in spec Testing Decisions. Originals and pending work were captured in baseline ce96e2b. No remote push/publication is required by this local tracker.
 
+### Current evidence and acceptance
+
+The earlier 2026-10-08 claims above are historical. Current implementation and acceptance are tracked separately in [the active issue map](.scratch/dashboard-thought-organizer/map.md) and [acceptance evidence](docs/organizer-acceptance.md). Checked active-ticket requirements record verified behavior; an issue remains claimed while its required rendered/live journeys are incomplete. The `progress` field counts fully accepted grouped tickets, not merged code.
+
+At integration `afc7665`, implementation for all 25 grouped slices is merged. The main workspace passes 79 Bun tests with 530 assertions and server/frontend typechecks plus production build. The existing Python regression result is 73 passing tests with 3 skips. Separate Standards and Spec reviews and their supplemental checks are clear after one implementer's test-first fixes. No active ticket is fully accepted until its required rendered/live journeys pass.
+
+The owner explicitly approved API/browser boundaries with substituted external services and Codex browser control in place of unavailable Interceptor. Codex browser binding still timed out on `Emulation.setFocusEmulationEnabled` on 2026-10-09. Required rendered layout/navigation, microphone/audio and graph checks therefore remain pending. Runtime Notion and image credentials are unconfigured; chat and transcription configuration alone does not establish those live capabilities.
+
+Configured live chat, synthetic English transcription with real timestamp output, and a narrow English-query/Tamil-memory semantic fixture passed without importing fixtures into the workspace. Owner-provided mixed-language audio/corpus and live Notion/image acceptance remain pending. Automatic approval review blocked the command to restart the existing local app; the verified old listener was preserved while explicit restart approval was requested.
+

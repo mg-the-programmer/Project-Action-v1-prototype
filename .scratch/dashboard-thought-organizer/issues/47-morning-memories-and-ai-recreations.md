@@ -1,6 +1,8 @@
 # 47: Morning memories and AI recreations
 
 Status: claimed
+Implementation: merged and reviewed at afc7665
+Acceptance: pending required rendered/live journeys
 Grouped plan: 22
 Spec: ../spec.md
 
@@ -21,7 +23,7 @@ Blocked by: 26
 
 #### Generate labeled recreations of happy moments
 
-- [ ] Owner can inspect/correct the scenario; authenticated runtime generation shows setup/progress/error states without exposing secrets.
+- [x] Owner can inspect/correct the scenario; authenticated runtime generation shows setup/progress/error states without exposing secrets.
 - [x] Save image and prompt/scenario provenance against the chosen confirmed moment.
 - [x] Clearly label recreation rather than photograph/evidence; image details do not create new personal events.
 - [ ] Provider-boundary/API and configured live/UI journeys verify output association, restart, failure/retry and intact original playback.
@@ -33,6 +35,6 @@ Blocked by: 26
 
 ## Implementation evidence — 2026-10-09
 
-Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are running, with all fixes assigned to one implementer.
+Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are clear at afc7665 after one implementer completed all reported fixes. Final main-workspace verification passes 79 tests / 530 assertions, server/frontend typechecks and production build.
 
 This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.

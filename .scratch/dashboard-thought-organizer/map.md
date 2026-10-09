@@ -9,6 +9,7 @@ Earlier issues 01–25 remain intact for provenance. New tracker identities are 
 - API/application and browser seams are carried forward from the approved spec Testing Decisions.
 - 2026-10-09: The owner authorized Codex browser control for rendered checks on this Windows host. Binding the organizer still timed out on `Emulation.setFocusEmulationEnabled`; browser acceptance remains pending. See [acceptance evidence](../../docs/organizer-acceptance.md).
 - Earlier tickets 01–25 remain preserved. Implementation merged and acceptance complete are tracked separately; active tickets are not resolved while required rendered/live checks remain open.
+- Final implementation tip: `afc7665`, covering all 25 active slices. Both review axes are clear after fixes. Main-workspace checks: 79 tests / 530 assertions, server/frontend typechecks and production build. Active issue headers record implementation and acceptance separately; checklists mark verified requirements while leaving required rendered/live journeys open.
 
 ## Active tickets
 

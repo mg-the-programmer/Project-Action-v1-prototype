@@ -1,6 +1,8 @@
 # 31: Finish reflection and organize work
 
 Status: claimed
+Implementation: merged and reviewed at afc7665
+Acceptance: pending required rendered/live journeys
 Grouped plan: 06
 Spec: ../spec.md
 
@@ -35,6 +37,6 @@ Blocked by: 30, 36
 
 ## Implementation evidence — 2026-10-09
 
-Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are running, with all fixes assigned to one implementer.
+Implementation is on the integration branch `codex/dashboard-thought-organizer`; the per-slice code and automated evidence are recorded in [acceptance evidence](../../../docs/organizer-acceptance.md). Independent Standards and Spec reviews are clear at afc7665 after one implementer completed all reported fixes. Final main-workspace verification passes 79 tests / 530 assertions, server/frontend typechecks and production build.
 
 This is not an acceptance closure. Required rendered interactions remain pending because sanctioned Codex browser control times out while binding the local application. Configured live service and owner-fixture checks are also pending where this ticket requires them. Checkboxes containing those journeys remain open; passing isolated API tests and builds does not replace them.
