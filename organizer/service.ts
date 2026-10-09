@@ -15,7 +15,7 @@ import { validateAnalysis, type Providers } from "./providers";
 import { knowledgeFields } from "./knowledge";
 import { directionFields } from "./direction";
 import { eligibleItems, eligibleSources, type Memory } from "./memory";
-import { endpointEvidence, endpointSource, evidenceSource } from "./evidence";
+import { achievementRejected, endpointEvidence, endpointSource, evidenceSource } from "./evidence";
 import { knownSourceDate, markdownIdentity, markdownTitle } from "./markdown";
 
 export class InputError extends Error {
@@ -94,10 +94,30 @@ export class Organizer {
   }
   private async reflectionContext(state: Workspace, current: Source[]) {
     const related = this.memory ? await this.memory.related(state, current) : findRelated(state, current);
-    const prompted = eligibleSources(this.store.read()).filter(source =>
+    const candidates = eligibleItems(state).filter(item => item.kind === "achievement" && !achievementRejected(state, item));
+    const selected = this.memory ? await this.memory.select(current.map(source => source.text).join("\n"),
+      candidates.map(item => ({ id: item.id, text: [item.title, item.description, item.event, item.meaning, item.quote].filter(Boolean).join("\n") }))) : { ids: [] };
+    const latest = this.store.read();
+    const confirmed = eligibleItems(latest);
+    const achievements = selected.ids.map(selectedId => confirmed.find(item => item.id === selectedId && item.kind === "achievement" && !achievementRejected(latest, item)))
+      .filter((item): item is Item => !!item).slice(0, 5);
+    const available = eligibleSources(latest);
+    const prompted = available.filter(source =>
       current.some(entry => entry.promptedBy === source.id) &&
       !current.some(entry => entry.id === source.id));
-    return [...prompted, ...related.filter(source => !prompted.some(prompt => prompt.id === source.id))];
+    const cited = available.filter(source => achievements.some(item => item.sourceId === source.id))
+      .map(source => {
+        const original = latest.sources.find(original => original.id === source.id)!;
+        const versions = original.versions?.filter(version => achievements.some(item => item.sourceId === source.id && item.sourceVersion === version.version))
+          .map(version => {
+            const safe = eligibleSources({ ...latest, sources: [evidenceSource(original, version.version)] })[0];
+            return { ...version, text: safe?.text || "", segments: safe?.segments || [] };
+          });
+        return { ...source, versions };
+      });
+    const sources = [...cited, ...prompted.filter(source => !cited.some(cite => cite.id === source.id)),
+      ...related.filter(source => ![...cited, ...prompted].some(cite => cite.id === source.id))];
+    return { sources, items: [...achievements, ...confirmed.filter(item => item.kind !== "achievement")] };
   }
   createThread(title = "New reflection") {
     const thread = {
@@ -389,19 +409,20 @@ export class Organizer {
       const current = source.threadId
         ? state.sources.filter((s) => s.threadId === source.threadId && s.text)
         : [source];
-      const context = await this.reflectionContext(state, current);
+      const assistance = await this.reflectionContext(state, current);
+      const context = assistance.sources;
       const mode = source.origin === "current" ? "recall" : "organize";
       const raw = await this.providers.analyze(
         current,
         context,
-        eligibleItems(state),
+        assistance.items,
         mode,
         state.links,
       );
       this.store.update((s) => {
         this.requireCurrentEvidence(s, [...current, ...context]);
         const eligible = eligibleSources(s);
-        const valid = validateAnalysis(raw, current, context.map(source=>eligible.find(s=>s.id===source.id) || source), s, mode);
+        const valid = validateAnalysis(raw, current, context.map(source=>eligible.find(s=>s.id===source.id) || source), s, mode, assistance.items);
         s.items.push(...valid.items);
         s.links.push(...valid.links);
         const x = s.sources.find((s) => s.id === sourceId)!;
@@ -505,18 +526,19 @@ export class Organizer {
       try {
         const state = this.store.read(),
           current = eligibleSources(state).filter((s) => s.threadId === threadId),
-          context = await this.reflectionContext(state, current);
+          assistance = await this.reflectionContext(state, current),
+          context = assistance.sources;
         const raw = await this.providers.analyze(
           current,
           context,
-          eligibleItems(state),
+          assistance.items,
           "organize",
           state.links,
         );
         this.store.update((s) => {
           this.requireCurrentEvidence(s, [...current, ...context]);
           const eligible = eligibleSources(s);
-          const valid = validateAnalysis(raw, current, context.map(source=>eligible.find(s=>s.id===source.id) || source), s, "organize");
+          const valid = validateAnalysis(raw, current, context.map(source=>eligible.find(s=>s.id===source.id) || source), s, "organize", assistance.items);
           s.items.push(...valid.items);
           s.links.push(...valid.links);
           for (const snapshot of current) {
