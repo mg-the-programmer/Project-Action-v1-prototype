@@ -11,3 +11,5 @@ This **changes the earlier Supabase-only source-of-truth assumption for newly cr
 Selected Notion note text remains authoritative in Notion per ADR 0002. Markdown imports work now; live Notion sync is explicitly unconfigured rather than being implied by the Codex account connection.
 
 Automatic analysis uses the existing server-side AI configuration. Authenticated transcription uses an ElevenLabs key when supplied or the configured OpenAI-compatible transcription endpoint. The old CLI captcha token is not treated as a reusable authenticated integration. Failed transcription or analysis never discards the original recording. Manual review remains available.
+
+The transcription provider preference above was replaced on 2026-10-09 by [ADR 0007](0007-openai-whisper-for-organizer-recordings.md): the connected organizer always uses OpenAI Whisper with the existing OpenAI key.
