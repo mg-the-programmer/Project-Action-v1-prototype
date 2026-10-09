@@ -15,6 +15,7 @@ export class ProviderFailure extends Error {
   }
 }
 export function failureMetadata(error: unknown): Record<string, string | number> {
+  if ((error instanceof Error || error instanceof DOMException) && error.name === "TimeoutError") return {reason:"timeout"};
   return error instanceof ProviderFailure ? {httpStatus:error.httpStatus,reason:error.reason} : {reason:"unknown"};
 }
 export function diagnostic(event: string, details: Record<string, string | number> = {}) {

@@ -202,7 +202,7 @@ Items: {kind: project|idea|learning|question|example|task|belief|goal|achievemen
         method: "POST",
         headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
         body: form,
-        signal: AbortSignal.timeout(180000),
+        signal: AbortSignal.timeout(600000),
       },
     );
     const result = await responseJson(response, "Transcription");

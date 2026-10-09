@@ -151,3 +151,44 @@ test("an M4A recording named MP4 transcribes with a byte-backed M4A request whil
     if(previous===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=previous;
   }
 });
+
+test("a timed out transcription keeps its recording and reports a safe retry reason", async () => {
+  const directory=mkdtempSync(join(tmpdir(),"action-timeout-"));directories.push(directory);
+  const output:string[]=[];
+  const logging=spyOn(console,"log").mockImplementation(value=>output.push(String(value)));
+  let timeout=true;
+  const providers=new ConfiguredProviders(async(url)=>{
+    if(url.endsWith("/chat/completions"))return Response.json({choices:[{message:{content:'{"items":[],"links":[]}'}}]});
+    if(timeout)throw new DOMException("secret provider body and credentials","TimeoutError");
+    return Response.json({text:"A fictional orchard morning",segments:[]});
+  });
+  providers.configured=true;
+  const app=createApplication(directory,providers,{memory:{configured:false,rank:async()=>[]}});applications.push(app);
+  const previous=process.env.OPENAI_API_KEY;process.env.OPENAI_API_KEY="fixture-key";
+  try{
+    const form=new FormData();form.append("files",new File(["fictional original audio"],"private-recording.wav",{type:"audio/wav"}));
+    const response=await app.fetch(new Request("http://127.0.0.1:3011/api/upload",{method:"POST",body:form}));
+    const source=(await response.json() as any).sources[0];await app.app.idle();
+    const failed=await (await app.fetch(new Request("http://127.0.0.1:3011/api/workspace"))).json() as any;
+    expect(failed.sources[0].status).toBe("failed");
+    expect(failed.sources[0].error).toContain("Transcription timed out");
+    expect(failed.sources[0].error).toContain("Your recording is saved");
+    expect(failed.sources[0].error).toContain("retry");
+    expect(failed.sources[0].error).not.toContain("secret provider");
+    expect(output.some(line=>{
+      const event=JSON.parse(line);return event.event==="source.failed" && event.reason==="timeout" && event.stage==="transcribing";
+    })).toBe(true);
+    const original=await app.fetch(new Request(`http://127.0.0.1:3011/api/sources/${source.id}/audio`));
+    expect(await original.text()).toBe("fictional original audio");
+    timeout=false;
+    await app.fetch(new Request(`http://127.0.0.1:3011/api/sources/${source.id}/retry`,{method:"POST"}));await app.app.idle();
+    const recovered=await (await app.fetch(new Request("http://127.0.0.1:3011/api/workspace"))).json() as any;
+    expect(recovered.sources[0].status).toBe("ready");
+    expect(recovered.sources[0].error).toBeUndefined();
+    for(const secret of ["secret provider","private-recording","fictional original audio","fixture-key"])
+      expect(output.join("\n")).not.toContain(secret);
+  }finally{
+    if(previous===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=previous;
+    logging.mockRestore();
+  }
+});

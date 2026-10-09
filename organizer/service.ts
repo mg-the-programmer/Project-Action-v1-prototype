@@ -456,15 +456,19 @@ export class Organizer {
       });
       diagnostic("source.completed", {sourceId});
     } catch (error) {
-      diagnostic("source.failed", {sourceId,stage:this.source(sourceId).status,...failureMetadata(error)});
+      const failure = failureMetadata(error);
+      diagnostic("source.failed", {sourceId,stage:this.source(sourceId).status,...failure});
       this.store.update((s) => {
         const x = s.sources.find((s) => s.id === sourceId);
         if (x) {
           const failedStage = x.status;
           x.status = "failed";
-          x.error = error instanceof InputError || error instanceof ProviderFailure ? error.message : failedStage === "transcribing"
-            ? "Transcription could not complete. Your recording is saved; check transcription configuration, retry, or add a transcript."
-            : "Analysis could not complete. Your source is saved; check analysis configuration, retry, or organize manually.";
+          x.error = error instanceof InputError || error instanceof ProviderFailure ? error.message
+            : failedStage === "transcribing"
+              ? failure.reason === "timeout"
+                ? "Transcription timed out. Your recording is saved; retry, or add a transcript."
+                : "Transcription could not complete. Your recording is saved; check transcription configuration, retry, or add a transcript."
+              : "Analysis could not complete. Your source is saved; check analysis configuration, retry, or organize manually.";
         }
       });
     }
