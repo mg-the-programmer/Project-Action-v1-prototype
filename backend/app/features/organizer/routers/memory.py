@@ -1,0 +1,23 @@
+"""Consent-aware recall and optional memory illustrations."""
+from fastapi import APIRouter, Request
+from backend.app.core.http import OrganizerRoute, json_response, object_body
+from ..dependencies import WorkspaceApplication
+
+router = APIRouter(route_class=OrganizerRoute)
+
+
+@router.get('/context', tags=['Memory'])
+async def context(request: Request, application: WorkspaceApplication):
+    return json_response(await application.memory.context(request.query_params.get('query')))
+
+@router.post('/ask', tags=['Memory'])
+async def ask(request: Request, application: WorkspaceApplication):
+    return json_response(await application.memory.ask((await object_body(request)).get('question')))
+
+@router.post('/moments/{moment_id}/recreate', tags=['Memory'], status_code=202)
+async def recreate(moment_id: str, request: Request, application: WorkspaceApplication):
+    return json_response(application.images.generate(moment_id, (await object_body(request)).get('scenario')), 202)
+
+@router.get('/recreations/{recreation_id}/image', tags=['Memory'])
+async def image(recreation_id: str, application: WorkspaceApplication):
+    return application.images.image(recreation_id)

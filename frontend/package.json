@@ -1,0 +1,40 @@
+{
+  "name": "personal-kb-dashboard",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3000",
+    "build": "next build",
+    "start": "bun scripts/start-production.ts",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "bun test tests",
+    "app:build": "bun run build",
+    "app:start": "bun run build && powershell -NoProfile -ExecutionPolicy Bypass -File ../backend/tools/start-app.ps1",
+    "app:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File ../backend/tools/start-app.ps1 -Development",
+    "app:frontend": "bun run dev",
+    "app:backend": "../backend/.venv/Scripts/python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000",
+    "app:test": "../backend/.venv/Scripts/python.exe -m pytest -c ../backend/pyproject.toml ../backend/tests -m \"not integration\"",
+    "app:test:frontend": "bun run test",
+    "app:test:legacy": "bun test ../backend/archive/organizer",
+    "app:typecheck": "bun run typecheck",
+    "app:check": "bun run app:test && bun run test && bun run typecheck && bun run build",
+    "db:cli": "supabase --workdir ../backend"
+  },
+  "dependencies": {
+    "autoprefixer": "latest",
+    "postcss": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "tailwindcss": "^3.4.17",
+    "typescript": "latest",
+    "next": "^16.2.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/node": "^24.0.0",
+    "@types/bun": "1.4.2",
+    "supabase": "2.117.0"
+  }
+}

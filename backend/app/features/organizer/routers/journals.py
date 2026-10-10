@@ -1,0 +1,99 @@
+"""Journal intake, original playback and reflection HTTP adapters."""
+from fastapi.responses import Response
+from starlette.datastructures import UploadFile
+from ..service import InputError, Upload
+from ..files import original_file
+from fastapi import APIRouter, Request
+from backend.app.core.http import OrganizerRoute, json_response, object_body
+from ..dependencies import WorkspaceApplication
+
+router = APIRouter(route_class=OrganizerRoute)
+
+
+@router.post('/threads', tags=['Reflections'], status_code=201)
+async def create_thread(request: Request, application: WorkspaceApplication):
+    return json_response(application.organizer.createThread((await object_body(request)).get('title')), 201)
+
+@router.post('/upload', tags=['Journals'], status_code=201)
+async def upload(request: Request, application: WorkspaceApplication):
+    async with request.form(max_files=30, max_fields=12, max_part_size=50*1024*1024) as form:
+        files, total = [], 0
+        for file in form.getlist('files'):
+            if not isinstance(file, UploadFile):
+                continue
+            data = await file.read(50*1024*1024+1)
+            total += len(data)
+            if total > 50*1024*1024:
+                raise InputError('Import up to 50 MB in total at a time.', 413)
+            files.append(Upload(file.filename or '', file.content_type or 'application/octet-stream', data))
+        result = await application.organizer.upload(files, str(form.get('mode') or 'historical'), str(form.get('threadId') or '') or None, str(form.get('title') or ''), str(form.get('text') or ''), str(form.get('promptedBy') or '') or None)
+    return json_response(result, 201)
+
+@router.get('/sources/search', tags=['Journals'])
+async def search_sources(request: Request, application: WorkspaceApplication):
+    terms = request.query_params.get('q', '').strip().lower().split()
+    source_type = request.query_params.get('type')
+    if source_type and source_type not in ['note', 'journal']:
+        raise InputError('Choose notes or journals as the source type.')
+    sources = sorted((s for s in application.store.read()['sources'] if (not source_type or s['type'] == source_type) and all(term in (s['title']+'\n'+s['text']).lower() for term in terms)), key=lambda s: s['createdAt'], reverse=True)
+    return json_response({'sources': sources, 'total': len(sources), 'search': 'local-text'})
+
+@router.get('/sources/{source_id}', tags=['Journals'])
+async def get_source(source_id: str, application: WorkspaceApplication):
+    return json_response(application.organizer.source(source_id))
+
+@router.patch('/sources/{source_id}', tags=['Journals'])
+async def edit_source(source_id: str, request: Request, application: WorkspaceApplication):
+    application.organizer.editSource(source_id, await object_body(request))
+    return json_response(application.organizer.source(source_id))
+
+@router.post('/sources/{source_id}/retry', tags=['Journals'])
+async def retry_source(source_id: str, application: WorkspaceApplication):
+    application.organizer.retry(source_id)
+    return json_response({'queued': True})
+
+@router.get('/sources/{source_id}/audio', tags=['Journals'])
+async def audio(source_id: str, request: Request, application: WorkspaceApplication):
+    source = application.organizer.source(source_id)
+    if not source.get('audioFile'):
+        raise InputError('No audio was supplied for this journal.', 404)
+    return original_file(application, 'audio', source['audioFile'], mime=source.get('audioType', 'application/octet-stream'), request=request)
+
+async def preserved_file(source_id, request, application, transcript=False):
+    source = application.organizer.source(source_id)
+    original = source.get('originalFile')
+    if request.query_params.get('version'):
+        try:
+            version = int(request.query_params['version'])
+        except ValueError:
+            raise InputError('Choose a saved source version.')
+        if version != source.get('sourceVersion', 1):
+            original = next((v.get('originalFile') for v in source.get('versions', []) if v['version'] == version), None)
+    name = source.get('transcriptFile') if transcript else original
+    if not name:
+        raise InputError('No original file was supplied for this source.', 404)
+    return original_file(application, 'originals', name)
+
+@router.get('/sources/{source_id}/original', tags=['Journals'])
+async def original(source_id: str, request: Request, application: WorkspaceApplication):
+    return await preserved_file(source_id, request, application)
+
+@router.get('/sources/{source_id}/transcript', tags=['Journals'])
+async def transcript(source_id: str, request: Request, application: WorkspaceApplication):
+    return await preserved_file(source_id, request, application, transcript=True)
+
+@router.post('/threads/{thread_id}/finish', tags=['Reflections'])
+async def finish_reflection(thread_id: str, request: Request, application: WorkspaceApplication):
+    application.organizer.finish(thread_id, bool((await object_body(request)).get('manual')))
+    return json_response({'queued': True})
+
+@router.post('/threads/{thread_id}/reopen', tags=['Reflections'])
+async def reopen_reflection(thread_id: str, application: WorkspaceApplication):
+    def reopen(state):
+        thread = next((t for t in state['threads'] if t['id'] == thread_id), None)
+        if not thread or thread.get('busy'):
+            raise InputError('Reflection is unavailable or processing.')
+        thread['status'] = 'reflecting'
+        thread.pop('error', None)
+    application.store.update(reopen)
+    return json_response({'reopened': True})

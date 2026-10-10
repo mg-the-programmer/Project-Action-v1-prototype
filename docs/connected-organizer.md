@@ -2,7 +2,7 @@
 
 ## Running and restarting
 
-Run `bun run app:start` from the repository root and open `http://127.0.0.1:3011/?view=Home`. The command builds the React frontend and starts the Bun server on the local computer. Stop that terminal with Ctrl+C before starting another instance. Restarting preserves sources, reviewed knowledge, project tasks, priorities, connection decisions and Home preferences.
+Run `bun run --cwd frontend app:start` from the repository root and open `http://127.0.0.1:3011/?view=Home`. The command builds the React frontend and starts the Bun server on the local computer. Stop that terminal with Ctrl+C before starting another instance. Restarting preserves sources, reviewed knowledge, project tasks, priorities, connection decisions and Home preferences.
 
 The organizer backend logs appear in the terminal running Bun, independently of the Python/FastAPI terminal used for Insights. When launched in the background, inspect that process's configured output/error log files. The dashboard development server on port 3000 forwards `/api` requests to the organizer on port 3011; changing backend code requires restarting that Bun process. A missing `/api/notion/open` route indicates an older backend or the wrong server, rather than a Notion credential failure.
 
@@ -40,7 +40,7 @@ Ask and portable context use confirmed eligible memory. Configured semantic retr
 
 ## Provider configuration
 
-The Bun server loads the existing root `.env`:
+The FastAPI backend loads the existing root `.env`:
 
 - `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_BASE_URL`: journal analysis through the configured OpenAI-compatible chat provider.
 - `OPENAI_API_KEY` and `OPENAI_BASE_URL`: authenticated Whisper transcription through the configured OpenAI-compatible `/audio/transcriptions` endpoint, using model `whisper-1` and `verbose_json` with timestamped segments. The same existing key serves chat and transcription; a compatible chat endpoint must also support Whisper.
@@ -61,7 +61,7 @@ The selected-read API has substituted-transport integration coverage. A configur
 
 No new credentials are exposed to the browser. Audio and selected journal context are sent to the configured providers when analysis is requested. Processing failures keep the source and provide retry/manual options. Jobs interrupted by a restart are marked for retry rather than silently discarded.
 
-The previous FastAPI search and analytics service can run on port 8000 for **Insights**. It is proxied through the same local app; an offline Insights service does not disable organizing journals.
+The existing retrieval and analytics endpoints run in the same FastAPI process on port 8000 for **Insights**. Next.js on port 3000 forwards both organizer and Insights requests. A missing Supabase connection does not disable local journal organization. Port 3011 is retired; see [runtime architecture](runtime-architecture.md).
 
 ## Storage and backup
 

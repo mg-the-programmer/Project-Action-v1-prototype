@@ -1,0 +1,17 @@
+{
+  "scripts": {
+    "app:build": "bun run --cwd frontend build",
+    "app:start": "bun run app:build && powershell -NoProfile -ExecutionPolicy Bypass -File backend/tools/start-app.ps1",
+    "app:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File backend/tools/start-app.ps1 -Development",
+    "app:frontend": "bun run --cwd frontend dev",
+    "app:backend": ".venv/Scripts/python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000",
+    "app:test": ".venv/Scripts/python.exe -m pytest -c backend/pyproject.toml backend/tests -m \"not integration\"",
+    "app:test:frontend": "bun test frontend/tests",
+    "app:test:legacy": "bun test backend/archive/organizer",
+    "app:typecheck": "bun run --cwd frontend typecheck",
+    "app:check": "bun run app:test && bun run app:test:frontend && bun run app:typecheck && bun run app:build",
+    "db:cli": "bun run --cwd backend db:cli"
+  },
+  "name": "project-action",
+  "private": true
+}

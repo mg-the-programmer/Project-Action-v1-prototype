@@ -1,0 +1,328 @@
+"""Portable logical backups validate every record and byte before restoration."""
+from __future__ import annotations
+import base64
+import hashlib
+import math
+import re
+from datetime import datetime
+from pathlib import Path
+from copy import deepcopy
+import os
+from tempfile import TemporaryDirectory
+from backend.app.core.errors import InputError
+from .knowledge import now
+from .reviewed_knowledge import validate_relationships
+from .assistance import KINDS as KNOWLEDGE_KINDS
+
+LIMIT = 300*1024*1024
+KINDS = (*KNOWLEDGE_KINDS, 'context')
+HOME_SECTIONS = ['attention', 'work', 'recent', 'learnings']
+
+
+def _safe(path):
+    return isinstance(path, str) and bool(re.fullmatch(r'(?:audio|originals|images)/[a-zA-Z0-9._-]+', path)) and '..' not in path
+
+
+def _digest(data): return hashlib.sha256(data).hexdigest()
+
+
+def _referenced_files(state):
+    paths = set()
+    for source in state['sources']:
+        if source.get('audioFile'):
+            paths.add('audio/'+source['audioFile'])
+        for name in [source.get('originalFile'), source.get('transcriptFile'), *(v.get('originalFile') for v in source.get('versions', []))]:
+            if name:
+                paths.add('originals/'+name)
+    for recreation in state.get('recreations', []):
+        if recreation.get('file'):
+            paths.add('images/'+recreation['file'])
+    return paths
+
+
+async def _complete_backup(store, organizer):
+    await organizer.idle()
+    workspace = store.read()
+    references = _referenced_files(workspace)
+    for folder in ['audio', 'originals', 'images']:
+        references.update(folder+'/'+p.name for p in (Path(store.directory) /
+                          folder).iterdir() if p.is_file())
+    files, size = [], 0
+    for name in sorted(references):
+        if not _safe(name):
+            raise InputError('Backup contains an unsupported file reference.')
+        path = Path(store.directory)/name
+        if not path.is_file():
+            raise InputError(
+                'An original file is missing. Restore the file before making a complete backup.', 409)
+        size += path.stat().st_size
+        if size > LIMIT:
+            raise InputError(
+                'This workspace exceeds the browser backup limit. Stop the application and copy the complete private data folder instead.', 413)
+        data = path.read_bytes()
+        files.append({'path': name, 'data': base64.b64encode(
+            data).decode(), 'digest': _digest(data)})
+    return {'format': 'project-action-complete-backup', 'version': 1, 'createdAt': now(), 'workspace': workspace, 'files': files}
+
+
+def _validate_workspace(state):
+    def invalid(): raise InputError('The backup contains invalid workspace records.')
+    def string(value): return isinstance(value, str)
+    def integer(value): return isinstance(value, int) and not isinstance(value, bool)
+
+    def finite(value): return isinstance(value, (int, float)
+                                         ) and not isinstance(value, bool) and math.isfinite(value)
+
+    def date(value):
+        try:
+            return isinstance(value, str) and bool(datetime.fromisoformat(value.replace('Z', '+00:00')))
+        except ValueError:
+            return False
+
+    def unique_strings(values): return isinstance(values, list) and all(string(v)
+                                                                        for v in values) and len(set(values)) == len(values)
+
+    def segments(values): return isinstance(values, list) and all(isinstance(v, dict) and string(v.get('text')) and finite(
+        v.get('start')) and v['start'] >= 0 and ('end' not in v or finite(v['end']) and v['end'] >= v['start']) for v in values)
+    if not isinstance(state, dict) or state.get('version') != 1 or not all(isinstance(state.get(k), list) for k in ['sources', 'items', 'links', 'threads', 'batches']) or not isinstance(state.get('preferences'), dict) or not isinstance(state['preferences'].get('sections'), list):
+        raise InputError('The backup workspace is invalid.')
+    if not integer(state.get('revision')) or state['revision'] < 0:
+        invalid()
+    for field in ['topics', 'recreations']:
+        if field in state and not isinstance(state[field], list):
+            invalid()
+    baseline = state.get('baseline')
+    if 'baseline' in state and (not isinstance(baseline, dict) or not isinstance(baseline.get('ready'), bool) or 'markedAt' in baseline and not date(baseline['markedAt'])):
+        invalid()
+    prefs = state['preferences']
+    # Read the canonical organizer choices to keep Home's schema identical.
+    canonical_sections = HOME_SECTIONS
+    if not unique_strings(prefs['sections']) or any(v not in canonical_sections for v in prefs['sections']) or not string(prefs.get('title')) or prefs.get('theme') not in ['light', 'dark', 'system'] or prefs.get('width') not in ['wide', 'comfortable'] or prefs.get('density') not in ['comfortable', 'compact'] or prefs.get('sidebar') not in ['shown', 'hidden']:
+        invalid()
+    collections = [*state['sources'], *state['items'], *state['links'], *state['threads'],
+                   *state['batches'], *state.get('topics', []), *state.get('recreations', [])]
+    ids = []
+    for entry in collections:
+        if not isinstance(entry, dict) or not string(entry.get('id')) or not re.fullmatch(r'[\w-]+', entry['id'], re.ASCII):
+            raise InputError('The backup contains invalid or repeated identities.')
+        ids.append(entry['id'])
+    if len(set(ids)) != len(ids):
+        raise InputError('The backup contains invalid or repeated identities.')
+    source_by = {s['id']: s for s in state['sources']}
+    item_by = {i['id']: i for i in state['items']}
+    thread_ids = {t['id'] for t in state['threads']}
+    batch_ids = {b['id'] for b in state['batches']}
+    topic_ids = {t['id'] for t in state.get('topics', [])}
+    endpoints = set(source_by) | set(item_by) | topic_ids
+    for topic in state.get('topics', []):
+        if not string(topic.get('title')) or not topic['title'].strip() or not string(topic.get('description')) or not date(topic.get('createdAt')):
+            invalid()
+    notion = state.get('notion')
+    if 'notion' in state:
+        if not isinstance(notion, dict) or not isinstance(notion.get('selected'), list) or not isinstance(notion.get('syncOnOpen'), bool) or not isinstance(notion.get('busy'), bool):
+            invalid()
+        for selection in notion['selected']:
+            if not isinstance(selection, dict) or not string(selection.get('id')) or not re.fullmatch(r'[a-f0-9]{32}', selection['id'], re.I) or selection.get('type') not in ['page', 'data_source', 'database']:
+                invalid()
+        if len({s['id'] for s in notion['selected']}) != len(notion['selected']):
+            invalid()
+        if any(field in notion and not date(notion[field]) for field in ['lastAttempt', 'lastSuccess']) or 'error' in notion and not string(notion['error']):
+            invalid()
+        if 'summary' in notion and (not isinstance(notion['summary'], dict) or any(not integer(notion['summary'].get(k)) or notion['summary'][k] < 0 for k in ['imported', 'updated', 'unchanged', 'excluded'])):
+            invalid()
+
+    def source_version(source, version): return integer(version) and version >= 1 and (version == source.get(
+        'sourceVersion', 1) or any(v['version'] == version for v in source.get('versions', [])))
+    for source in state['sources']:
+        if not all(string(source.get(k)) for k in ['text', 'title', 'digest']) or source.get('type') not in ['journal', 'note'] or source.get('origin') not in ['historical', 'current', 'notion'] or source.get('status') not in ['saved', 'transcribing', 'analyzing', 'ready', 'failed', 'needs-transcript'] or not segments(source.get('segments')) or not date(source.get('createdAt')):
+            invalid()
+        for key, valid in [('threadId', thread_ids), ('batchId', batch_ids), ('promptedBy', set(source_by))]:
+            if source.get(key) and (not string(source[key]) or source[key] not in valid):
+                invalid()
+        for key in ['audioFile', 'originalFile', 'transcriptFile']:
+            if key in source and (not string(source[key]) or not _safe(('audio/' if key == 'audioFile' else 'originals/')+source[key])):
+                invalid()
+        if 'sourceVersion' in source and (not integer(source['sourceVersion']) or source['sourceVersion'] < 1):
+            invalid()
+        if 'versions' in source:
+            versions = source['versions']
+            if not isinstance(versions, list):
+                invalid()
+            for version in versions:
+                if not isinstance(version, dict) or not string(version.get('text')) or not string(version.get('digest')) or not segments(version.get('segments')) or not date(version.get('at')) or not integer(version.get('version')) or not 1 <= version['version'] < source.get('sourceVersion', 1):
+                    invalid()
+                if 'originalFile' in version and (not string(version['originalFile']) or not _safe('originals/'+version['originalFile'])):
+                    invalid()
+            if len({v['version'] for v in versions}) != len(versions):
+                invalid()
+    for item in state['items']:
+        if item.get('kind') not in KINDS or not string(item.get('title')) or not item['title'].strip() or not all(string(item.get(k)) for k in ['description', 'quote', 'topic']) or item.get('status') not in ['confirmed', 'suggested', 'dismissed'] or item.get('lane') not in ['Now', 'Next', 'Later'] or not isinstance(item.get('history'), list) or not isinstance(item.get('done'), bool) or not isinstance(item.get('hidden'), bool) or not date(item.get('createdAt')):
+            invalid()
+        if item.get('sourceId') and (not string(item['sourceId']) or item['sourceId'] not in source_by):
+            invalid()
+        for entry in item['history']:
+            if not isinstance(entry, dict) or not string(entry.get('title')) or not string(entry.get('description')) or not date(entry.get('at')):
+                invalid()
+        if 'proposedTopics' in item and (not isinstance(item['proposedTopics'], list) or any(not isinstance(t, dict) or not string(t.get('title')) or not t['title'].strip() or not string(t.get('description')) for t in item['proposedTopics'])):
+            invalid()
+        if 'topicPlacementReason' in item and not string(item['topicPlacementReason']):
+            invalid()
+        for key in ['topicIds', 'goalIds', 'directionIds']:
+            if key in item and not unique_strings(item[key]):
+                invalid()
+        if 'sourceVersion' in item and (not item.get('sourceId') or not source_version(source_by[item['sourceId']], item['sourceVersion'])):
+            invalid()
+    validate_relationships(state)
+    for link in state['links']:
+        if link.get('from') not in endpoints or link.get('to') not in endpoints or link['from'] == link['to'] or not all(string(link.get(k)) for k in ['label', 'reason', 'fromQuote', 'toQuote']) or link.get('status') not in ['suggested', 'confirmed', 'irrelevant'] or not isinstance(link.get('comments'), list):
+            invalid()
+        for comment in link['comments']:
+            if not isinstance(comment, dict) or not string(comment.get('text')) or not date(comment.get('at')):
+                invalid()
+        if 'history' in link:
+            if not isinstance(link['history'], list):
+                invalid()
+            for entry in link['history']:
+                if not isinstance(entry, dict) or not string(entry.get('label')) or not string(entry.get('reason')) or entry.get('status') not in ['suggested', 'confirmed', 'irrelevant'] or not date(entry.get('at')):
+                    invalid()
+        for key, endpoint in [('fromVersion', link['from']), ('toVersion', link['to'])]:
+            if key not in link:
+                continue
+            source = source_by.get(endpoint) or source_by.get(
+                item_by.get(endpoint, {}).get('sourceId'))
+            if source and not source_version(source, link[key]):
+                invalid()
+            if not source and (endpoint not in item_by or not integer(link[key]) or not 1 <= link[key] <= len(item_by[endpoint]['history'])+1):
+                invalid()
+    for thread in state['threads']:
+        if thread.get('status') not in ['reflecting', 'finished'] or not string(thread.get('title')) or not date(thread.get('createdAt')) or 'busy' in thread and not isinstance(thread['busy'], bool):
+            invalid()
+    for batch in state['batches']:
+        if not string(batch.get('title')) or not date(batch.get('createdAt')) or not isinstance(batch.get('sourceIds'), list) or any(id not in source_by for id in batch['sourceIds']):
+            invalid()
+    for recreation in state.get('recreations', []):
+        if item_by.get(recreation.get('momentId'), {}).get('kind') != 'happy' or recreation.get('status') not in ['generating', 'ready', 'failed'] or not all(string(recreation.get(k)) for k in ['scenario', 'prompt']) or not date(recreation.get('createdAt')) or recreation['status'] == 'ready' and not all(string(recreation.get(k)) for k in ['file', 'mimeType']):
+            invalid()
+        if 'file' in recreation and (not string(recreation['file']) or not _safe('images/'+recreation['file'])):
+            invalid()
+
+
+async def _restore_backup(store, organizer, backup):
+    await organizer.idle()
+    current = store.read()
+    if any(current.get(key) for key in ['sources', 'items', 'links', 'threads', 'batches', 'topics', 'recreations']):
+        raise InputError(
+            'Restore only into an empty workspace. Your saved workspace has been preserved.', 409)
+    if not isinstance(backup, dict) or backup.get('format') != 'project-action-complete-backup' or backup.get('version') != 1 or not isinstance(backup.get('files'), list):
+        raise InputError(
+            'Choose a complete Project Action backup; metadata export cannot restore recordings.')
+    state = deepcopy(backup.get('workspace'))
+    _validate_workspace(state)
+    decoded, size = {}, 0
+    for file in backup['files']:
+        if not isinstance(file, dict) or not _safe(file.get('path')) or file['path'] in decoded or not isinstance(file.get('data'), str) or not re.fullmatch(r'[a-zA-Z0-9+/]*={0,2}', file['data']):
+            raise InputError('The backup contains an invalid original file.')
+        try:
+            data = base64.b64decode(file['data'], validate=True)
+        except ValueError:
+            raise InputError('The backup contains an invalid original file.')
+        size += len(data)
+        if size > LIMIT or _digest(data) != file.get('digest'):
+            raise InputError('The backup contains an incomplete or damaged file.')
+        decoded[file['path']] = data
+    if any(not _safe(name) or name not in decoded for name in _referenced_files(state)):
+        raise InputError('The backup is missing an original recording or document.')
+    for name, data in decoded.items():
+        path = Path(store.directory)/name
+        if path.exists() and (not path.is_file() or _digest(path.read_bytes()) != _digest(data)):
+            raise InputError(
+                'A restore file conflicts with an existing original. The workspace is preserved.', 409)
+    _normalize_interrupted(state)
+    created = []
+    committed = False
+    try:
+        # Stage every byte before changing the original-file library. The local
+        # stage shares its filesystem, so installing a complete file is atomic.
+        with TemporaryDirectory(prefix='.restore-', dir=store.directory, ignore_cleanup_errors=True) as temporary:
+            staging = Path(temporary)
+            if staging.resolve().parent != Path(store.directory).resolve():
+                raise OSError('Restore staging directory is outside the workspace')
+            for name, data in decoded.items():
+                staged = staging/name
+                staged.parent.mkdir(parents=True, exist_ok=True)
+                with staged.open('xb') as output:
+                    output.write(data)
+                    output.flush()
+                    os.fsync(output.fileno())
+
+            def save(active):
+                if active['revision'] != current['revision']:
+                    raise InputError(
+                        'The workspace changed during restore. Your new saved changes are preserved.', 409)
+                for name, data in decoded.items():
+                    destination = Path(store.directory)/name
+                    if destination.is_symlink() or destination.parent.is_symlink():
+                        raise InputError('A restore file conflicts with an existing original. The workspace is preserved.', 409)
+                    try:
+                        # Hard links install complete staged bytes without
+                        # overwriting a concurrently created destination.
+                        os.link(staging/name, destination)
+                        created.append(destination)
+                    except FileExistsError:
+                        if not destination.is_file() or _digest(destination.read_bytes()) != _digest(data):
+                            raise InputError('A restore file conflicts with an existing original. The workspace is preserved.', 409)
+                active.clear()
+                active.update(state)
+                active['revision'] = current['revision']
+            store.update(save)
+            committed = True
+    except BaseException:
+        # This also handles SQLite serialization/commit failures after install.
+        # Existing originals were never overwritten and are never removed.
+        if not committed:
+            for destination in reversed(created):
+                destination.unlink(missing_ok=True)
+        raise
+    return {'restored': True, 'sources': len(state['sources']), 'originals': len(decoded)}
+
+
+def _normalize_interrupted(state):
+    changed = False
+    for source in state.get('sources', []):
+        if source.get('status') in ['saved', 'transcribing', 'analyzing']:
+            source.update(status='failed', error='Processing was interrupted. Your source is saved; retry to continue.')
+            changed = True
+    for thread in state.get('threads', []):
+        if thread.get('busy'):
+            thread.update(busy=False, error='Analysis was interrupted. Finish reflection again to retry.')
+            changed = True
+    for recreation in state.get('recreations', []):
+        if recreation.get('status') == 'generating':
+            recreation.update(status='failed', error='Generation was interrupted. Your original memory is safe; try again.')
+            changed = True
+    if state.get('notion', {}).get('busy'):
+        state['notion'].update(busy=False, error='Notion sync was interrupted. Your saved notes are preserved; sync again.')
+        changed = True
+    return changed
+
+
+class WorkspaceRecovery:
+    """Preserve one complete workspace across restart, backup and restore.
+
+    Restore accepts the version-one portable format only into an empty saved
+    workspace. Originals are validated and staged before installation; failure
+    rolls back installed files and saved state. Recovery never schedules work.
+    """
+    def __init__(self, store):
+        self.store = store
+
+    def recover_interrupted(self):
+        state = self.store.read()
+        if _normalize_interrupted(state):
+            self.store.update(_normalize_interrupted)
+
+    async def backup(self, organizer):
+        return await _complete_backup(self.store, organizer)
+
+    async def restore(self, organizer, backup):
+        return await _restore_backup(self.store, organizer, backup)
