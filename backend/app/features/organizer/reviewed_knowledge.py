@@ -15,6 +15,7 @@ from .evidence import endpoint_evidence, evidence_exists, evidence_source, passa
 from .knowledge import knowledgeFields, now
 from .direction import directionFields
 from .assistance import KINDS
+from .capture import metadata, previous_capture
 
 
 def validate_relationships(state):
@@ -84,8 +85,15 @@ class ReviewedKnowledge:
         _text_fields(patch, ("title", "description", "quote", "topic"))
         if not patch.get("title", "").strip() or patch.get("kind") not in KINDS:
             raise InputError("Choose a category and a concrete English title.")
+        status = patch.get('status', 'confirmed')
+        if status not in ('confirmed', 'suggested'):
+            raise InputError('Choose a confirmed entry or a suggestion for review.')
+        capture = metadata(patch)
 
         def save(state):
+            prior_capture = previous_capture(state['items'], capture)
+            if prior_capture:
+                return prior_capture
             source = next((source for source in state["sources"] if source["id"] == patch.get("sourceId")), None)
             if patch.get("sourceId") and not source:
                 raise InputError("Source not found.", 404)
@@ -95,7 +103,7 @@ class ReviewedKnowledge:
                 raise InputError("Choose an original passage from this source.")
             if source and source.get("threadId") and not any(thread["id"] == source["threadId"] and thread["status"] == "finished" for thread in state["threads"]):
                 raise InputError("Finish reflection before organizing its journal.")
-            item = {"id": str(uuid4()), "kind": patch["kind"], "title": patch["title"].strip(), "description": patch.get("description", "").strip(), "quote": patch.get("quote", ""), "status": "confirmed", "lane": patch.get("lane", "Later"), "done": False, "hidden": False, "topic": patch.get("topic", ""), "createdAt": now(), "history": []}
+            item = {"id": str(uuid4()), "kind": patch["kind"], "title": patch["title"].strip(), "description": patch.get("description", "").strip(), "quote": patch.get("quote", ""), "status": status, "lane": patch.get("lane", "Later"), "done": False, "hidden": False, "topic": patch.get("topic", ""), "createdAt": now(), "history": [], **capture}
             for field in ("parentId", "currentState", "outcome", "motivation", "nextTaskId"):
                 if patch.get(field) is not None and patch.get(field) != "":
                     item[field] = patch[field]

@@ -4,6 +4,7 @@ import { call, type Item } from "@/shared/lib/organizer-client";
 import { passageStart } from "@/shared/types/organizer";
 import { labels, date, statusLabel, audio } from "../presentation";
 import { useWorkspaceContext } from "../WorkspaceContext";
+import { CaptureOrigin } from "@/shared/components/CaptureOrigin";
 
 export function ItemCard({ i }: { i: Item }) {
   const { act, setModal, sourceButton, sourceById, state } = useWorkspaceContext();
@@ -20,6 +21,7 @@ export function ItemCard({ i }: { i: Item }) {
         </span>
         <h3>{i.title}</h3>
         <p>{i.description}</p>
+        <CaptureOrigin provenance={i.provenance} />
         {i.kind === "example" && <><p><strong>Experience:</strong> {i.event || "No additional event details saved."}</p>{i.meaning && <p><strong>Meaning:</strong> {i.meaning}</p>}{i.lesson && <p><strong>Lesson:</strong> {i.lesson}</p>}<p className="oa-muted">Event date: {i.eventDate || "unknown"} · Saved {date(i.createdAt)} · {i.reuseEligible === false ? "Excluded from assistance" : "Eligible for relevant assistance"}</p></>}
         {!!i.topicIds?.length && <p className="oa-muted">Topics: {i.topicIds.map((id) => state!.topics?.find((topic) => topic.id === id)?.title).filter(Boolean).join(" · ")}</p>}
         {i.kind === "goal" && <><p className="oa-muted">Direction · {i.directionType || "goal"}</p>{i.currentState && <p><strong>Current state:</strong> {i.currentState}</p>}{i.outcome && <p><strong>Desired outcome:</strong> {i.outcome}</p>}{i.finishCriteria && <p><strong>Finished when:</strong> {i.finishCriteria}</p>}</>}

@@ -69,7 +69,7 @@ def test_interrupted_jobs_recover_once_without_discarding_saved_transcript(tmp_p
     store.close()
 
 
-def test_audio_failure_retry_keeps_exact_original_and_saves_whisper_timestamps(tmp_path):
+def test_audio_failure_retry_keeps_exact_original_and_saves_transcription_timestamps(tmp_path):
     async def run():
         store, provider = Store(tmp_path), FixtureProviders()
         app = Organizer(store, provider)
@@ -192,30 +192,32 @@ def test_markdown_versions_keep_confirmed_old_evidence(tmp_path):
     asyncio.run(run())
 
 
-def test_whisper_uses_same_openai_key_and_outbound_m4a_without_mutating_bytes():
+def test_scribe_uses_elevenlabs_key_and_outbound_m4a_without_mutating_bytes():
     async def run():
         requests = []
 
         def transport(request):
             requests.append(request)
-            return httpx.Response(200, json={"text": "Tamil தமிழ்", "segments": [{"text": "Tamil தமிழ்", "start": 0, "end": 2}, {"text": "bad", "start": -1}]})
+            return httpx.Response(200, json={"text": "Tamil தமிழ்", "words": [{"text": "Tamil", "start": 0, "end": 1, "type": "word"}, {"text": " ", "start": 1, "end": 1, "type": "spacing"}, {"text": "தமிழ்", "start": 1, "end": 2, "type": "word"}, {"text": "bad", "start": -1, "end": 3}]})
         provider = ConfiguredProviders(httpx.MockTransport(transport), {
-                                       "OPENAI_API_KEY": "fixture-key", "ELEVENLABS_API_KEY": "unused", "OPENAI_TRANSCRIPTION_MODEL": "unused"})
+                                       "OPENAI_API_KEY": "unused", "ELEVENLABS_API_KEY": "fixture-key", "OPENAI_TRANSCRIPTION_MODEL": "unused"})
         data = b"\x00\x00\x00\x18ftypM4A fixture"
         original = Upload("original.mp4", "video/mp4", data)
         result = await provider.transcribe(original)
         request = requests[0]
         body = request.content
-        assert str(request.url).endswith("/audio/transcriptions")
-        assert request.headers["Authorization"] == "Bearer fixture-key"
+        assert str(request.url) == "https://api.elevenlabs.io/v1/speech-to-text"
+        assert request.headers["xi-api-key"] == "fixture-key"
+        assert "Authorization" not in request.headers
         assert b'filename="original.m4a"' in body and b"audio/mp4" in body
-        assert b"whisper-1" in body and b"verbose_json" in body and b"unused" not in body
+        assert b"scribe_v2" in body and b"timestamps_granularity" in body and b"unused" not in body
         assert original.name == "original.mp4" and original.data == data
-        assert len(result["segments"]) == 1
+        assert result["text"] == "Tamil தமிழ்"
+        assert result["segments"] == [{"text": "Tamil தமிழ்", "start": 0, "end": 2}]
     asyncio.run(run())
 
 
-def test_whisper_error_is_safe_and_does_not_retry_http_or_use_elevenlabs():
+def test_scribe_error_is_safe_and_never_falls_back_to_openai():
     async def run():
         calls = []
 
@@ -223,19 +225,98 @@ def test_whisper_error_is_safe_and_does_not_retry_http_or_use_elevenlabs():
             calls.append(request)
             return httpx.Response(400, json={"error": {"param": "file", "message": "PRIVATE SOURCE fixture-key"}})
         provider = ConfiguredProviders(httpx.MockTransport(transport), {
-                                       "OPENAI_API_KEY": "fixture-key"})
+                                       "ELEVENLAB_API_KEY": "fixture-key", "OPENAI_API_KEY": "unused"})
         with pytest.raises(ProviderFailure) as failure:
             await provider.transcribe(Upload("fixture.mp3", "audio/mpeg", b"fixture"))
         assert failure.value.reason == "format" and len(calls) == 1
         assert "PRIVATE" not in str(failure.value) and "fixture-key" not in str(failure.value)
-        disabled = ConfiguredProviders(env={"ELEVENLABS_API_KEY": "unused"})
+        assert str(calls[0].url) == "https://api.elevenlabs.io/v1/speech-to-text"
+        disabled = ConfiguredProviders(env={"OPENAI_API_KEY": "unused"})
         assert not disabled.transcriptionConfigured
         with pytest.raises(RuntimeError):
             await disabled.transcribe(Upload("fixture.mp3", "audio/mpeg", b"fixture"))
     asyncio.run(run())
 
 
-def test_whisper_only_refused_connection_recovers_once():
+def test_scribe_configuration_is_independent_of_analysis_and_legacy_model_overrides():
+    provider = ConfiguredProviders(env={"ELEVENLAB_API_KEY": "fixture", "OPENAI_TRANSCRIPTION_MODEL": "whisper-1"})
+    assert provider.transcriptionConfigured and not provider.analysisConfigured
+    assert ConfiguredProviders(env={"OPENAI_API_KEY": "fixture"}).analysisConfigured
+    assert not ConfiguredProviders(env={"OPENAI_API_KEY": "fixture"}).transcriptionConfigured
+
+
+def test_scribe_timestamps_locate_bilingual_passages_across_pauses():
+    from backend.shared.transcription import normalize_transcript
+    from backend.app.features.organizer.evidence import passage_start
+    source = normalize_transcript({"text": "Hello தமிழ். Workshop simulation.", "words": [
+        {"text": "Hello", "start": 0, "end": 0.5}, {"text": "தமிழ்.", "start": 0.5, "end": 1},
+        {"text": "Workshop", "start": 5, "end": 6}, {"text": "simulation.", "start": 6, "end": 7}]})
+    assert passage_start(source, "Workshop simulation.") == 5
+    assert passage_start(source, "தமிழ். Workshop") == 0
+    assert [s["start"] for s in source["segments"]] == [0, 5]
+
+
+def test_bulk_retranscription_replaces_nonempty_text_and_preserves_reviewed_evidence(tmp_path):
+    from backend.app.features.organizer.evidence import evidence_source, endpoint_evidence
+
+    async def run():
+        store, provider = Store(tmp_path), FixtureProviders()
+        app = Organizer(store, provider)
+        uploaded = await app.upload([Upload("one.mp3", "audio/mpeg", b"one"), Upload("two.mp3", "audio/mpeg", b"two")], "historical")
+        await app.idle()
+        note = await app.upload([], "historical", text="Text-only journal remains unchanged.")
+        await app.idle()
+        ids = [s["id"] for s in uploaded["sources"]]
+        old = app.source(ids[0])["text"]
+        item = app.addItem(dict(kind="learning", title="Original evidence", sourceId=ids[0], quote="I chose to build a garden."))
+        async def new_transcript(file, name):
+            provider.calls += 1
+            return {"text": "A new bilingual transcript. தமிழ்", "segments": [{"text": "A new bilingual transcript. தமிழ்", "start": 1, "end": 3}]}
+        provider.transcribe = new_transcript
+        assert app.retranscribe_all()["queued"] == 2
+        assert app.retranscribe_all()["alreadyRunning"]
+        await app.idle()
+        for source_id in ids:
+            source = app.source(source_id)
+            assert source["text"] == "A new bilingual transcript. தமிழ்" and source["status"] == "ready"
+            assert source["sourceVersion"] == 2 and not source.get("retranscriptionPending")
+            assert (store.directory / "audio" / source["audioFile"]).read_bytes() in (b"one", b"two")
+            assert "originalFile" not in source["versions"][0]
+        assert provider.calls == 4
+        assert evidence_source(app.source(ids[0]), 1)["text"] == old
+        assert endpoint_evidence(store.read(), item["id"], item["quote"], 1)
+        assert app.source(note["sources"][0]["id"])["text"] == "Text-only journal remains unchanged."
+        store.close()
+    asyncio.run(run())
+
+
+def test_failed_retranscription_retains_text_and_retry_retranscribes(tmp_path):
+    async def run():
+        store, provider = Store(tmp_path), FixtureProviders()
+        app = Organizer(store, provider)
+        uploaded = await app.upload([Upload("one.mp3", "audio/mpeg", b"one")], "historical")
+        await app.idle()
+        source_id = uploaded["sources"][0]["id"]
+        old = app.source(source_id)
+        provider.failure = ProviderFailure("Transcription", 401, "authentication")
+        app.retranscribe_all()
+        await app.idle()
+        failed = app.source(source_id)
+        assert failed["status"] == "failed" and failed["retranscriptionPending"]
+        assert failed["text"] == old["text"] and failed["segments"] == old["segments"]
+        assert not failed.get("versions")
+        # A restart must retain the intent to re-transcribe, even with old text.
+        app = Organizer(store, provider)
+        provider.failure = None
+        app.retry(source_id)
+        await app.idle()
+        assert provider.calls == 3 and app.source(source_id)["status"] == "ready"
+        assert app.source(source_id)["sourceVersion"] == 2
+        store.close()
+    asyncio.run(run())
+
+
+def test_scribe_only_refused_connection_recovers_once():
     async def run():
         calls = 0
 
@@ -245,7 +326,7 @@ def test_whisper_only_refused_connection_recovers_once():
             if calls == 1:
                 raise ConnectionRefusedError("fictional socket refusal")
             return httpx.Response(200, json={"text": "Recovered", "segments": []})
-        provider = ConfiguredProviders(transport, {"OPENAI_API_KEY": "fixture"})
+        provider = ConfiguredProviders(transport, {"ELEVENLAB_API_KEY": "fixture"})
         result = await provider.transcribe(Upload("fixture.mp3", "audio/mpeg", b"fixture"))
         assert result["text"] == "Recovered" and calls == 2
         calls = 0
@@ -275,7 +356,7 @@ def test_whole_transcription_deadline_retains_original_and_safe_failure(tmp_path
 
     async def run():
         store = Store(tmp_path)
-        app = Organizer(store, ConfiguredProviders(transport, {"OPENAI_API_KEY": "fixture"}))
+        app = Organizer(store, ConfiguredProviders(transport, {"ELEVENLABS_API_KEY": "fixture"}))
         upload = await app.upload([Upload("fixture.m4a", "audio/mp4", b"kept recording")], "historical")
         await app.idle()
         failed = app.source(upload["sources"][0]["id"])
@@ -357,7 +438,7 @@ def test_edit_item_invalid_text_preserves_prior_record(tmp_path, field, value):
 
 
 @pytest.mark.parametrize("filename,mime", [("fixture.mp3", "audio/mpeg"), ("fixture.wav", "audio/wav"), ("fixture.webm", "audio/webm")])
-def test_http_audio_pipeline_keeps_original_mime_for_whisper(tmp_path, filename, mime):
+def test_http_audio_pipeline_keeps_original_mime_for_scribe(tmp_path, filename, mime):
     from backend.app.features.organizer.runtime import create_application
     from types import SimpleNamespace
 
@@ -366,11 +447,11 @@ def test_http_audio_pipeline_keeps_original_mime_for_whisper(tmp_path, filename,
 
         def transport(request):
             requests.append(request)
-            if request.url.path.endswith("transcriptions"):
-                return httpx.Response(200, json={"text": "I considered growing herbs.", "segments": [{"text": "I considered growing herbs.", "start": 0, "end": 2}]})
+            if request.url.path.endswith("speech-to-text"):
+                return httpx.Response(200, json={"text": "I considered growing herbs.", "words": [{"text": "I considered growing herbs.", "start": 0, "end": 2}]})
             return httpx.Response(200, json={"choices": [{"message": {"content": '{"items":[],"links":[]}'}}]})
         provider = ConfiguredProviders(httpx.MockTransport(transport), {
-                                       "OPENAI_API_KEY": "fixture"})
+                                       "OPENAI_API_KEY": "fixture", "ELEVENLABS_API_KEY": "scribe-fixture"})
         disabled = SimpleNamespace(configured=False)
         application = create_application(
             tmp_path, provider, {"memory": disabled, "images": disabled, "notion": disabled})
@@ -382,7 +463,7 @@ def test_http_audio_pipeline_keeps_original_mime_for_whisper(tmp_path, filename,
                 await application.state.organizer.idle()
                 source = application.state.organizer.source(source_id)
                 assert source["status"] == "ready"
-                request = next(r for r in requests if r.url.path.endswith("transcriptions"))
+                request = next(r for r in requests if r.url.path.endswith("speech-to-text"))
                 assert f"Content-Type: {mime}\r\n".encode() in request.content
                 assert source["audioType"] == mime
                 audio = await client.get(f"/api/sources/{source_id}/audio")

@@ -27,6 +27,7 @@ from backend.shared.clients import create_supabase_client, embed_texts
 from backend.shared.feedback import log_retrieval, rate_retrieval
 from backend.shared.notion import NotionMcpPublisher, NotionPagePublisher
 from backend.shared.retrieval import search_entries as retrieve_entries
+from backend.mcp_server.action_tools import register_action_tools
 
 CONTEXT_FIELDS = (
     "id,content,source_type,source_file,audio_offset,chunk_index,chunk_strategy,"
@@ -576,7 +577,14 @@ def _parse_datetime(value: str) -> datetime:
         raise ValueError("dates must use ISO-8601 format") from error
 
 
-server = FastMCP("Personal Knowledge Base")
+server = FastMCP("Personal Knowledge Base", instructions=(
+    "Use recall_context proactively when a conversation introduces or changes a meaningful topic, "
+    "to connect it with current Action journals, notes and confirmed knowledge. "
+    "Name relevant sources, distinguish evidence from interpretation, and avoid forced connections. "
+    "Respect coverage warnings. search_action is an ID/status lookup; legacy search_entries uses a separate store. "
+    "Reading does not authorize saving the conversation; use capture tools only within the user's instructions."
+))
+register_action_tools(server)
 
 
 @server.tool(name="search_entries")

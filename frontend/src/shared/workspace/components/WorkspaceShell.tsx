@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "@/shared/lib/organizer-client";
 import { SourceEvidence } from "@/shared/components/SourceEvidence";
 import { WorkspaceContext } from "../WorkspaceContext";
@@ -33,6 +33,33 @@ const navigation = [
 export default function WorkspaceShell({ children }: { children: ReactNode }) {
   const workspace = useWorkspaceController();
   const { view, state, loading, error, setError, refresh, refreshError, message, setMessage, busy, menu, setMenu, ignore, setIgnore, sourceModal, setSourceModal, modalVersion, setModalVersion, captureThread, go, act, proposals } = workspace;
+  const [compactNavigation, setCompactNavigation] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches);
+  const [sidebarChanging, setSidebarChanging] = useState(false);
+  const sidebarToggle = useRef<HTMLButtonElement>(null);
+  const sidebarVisible = compactNavigation ? menu : state?.preferences.sidebar !== "hidden";
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => { setCompactNavigation(media.matches); setMenu(false); };
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [setMenu]);
+  useEffect(() => {
+    if (!compactNavigation || !menu) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setMenu(false);
+      sidebarToggle.current?.focus();
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [compactNavigation, menu, setMenu]);
+  async function toggleSidebar() {
+    if (compactNavigation) { setMenu(!menu); return; }
+    if (!state || sidebarChanging) return;
+    setSidebarChanging(true);
+    try { await act(() => call("preferences", "PATCH", { sidebar: sidebarVisible ? "hidden" : "shown" }), ""); }
+    finally { setSidebarChanging(false); }
+  }
   if (loading)
     return (
       <div className="oa-root">
@@ -58,14 +85,17 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
     <div className={`oa-root oa-density-${state.preferences.density} oa-width-${state.preferences.width}`} data-theme={state.preferences.theme}>
       <header className="oa-topbar">
         <button
+          ref={sidebarToggle}
           className="oa-menu-button"
           data-sidebar={state.preferences.sidebar}
-          aria-label="Toggle sidebar"
-          aria-expanded={menu}
+          aria-label={sidebarVisible ? "Hide sidebar" : "Show sidebar"}
+          title={sidebarVisible ? "Hide sidebar" : "Show sidebar"}
+          aria-expanded={sidebarVisible}
           aria-controls="workspace-navigation"
-          onClick={() => setMenu(!menu)}
+          disabled={sidebarChanging}
+          onClick={() => void toggleSidebar()}
         >
-          ☰
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" />{sidebarVisible ? <path d="m16 9-3 3 3 3" /> : <path d="m13 9 3 3-3 3" />}</svg>
         </button>
         <button className="oa-brand" onClick={() => go("Home")}>
           P <span>Project Action</span>
@@ -73,8 +103,8 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
         <span className="oa-muted">Saved on this computer</span>
       </header>
       <div className={`oa-app ${state.preferences.sidebar === "hidden" ? "oa-sidebar-hidden" : ""}`}>
-        {menu && <button className="oa-nav-dismiss" aria-label="Close sidebar" onClick={() => setMenu(false)} />}
-        <aside id="workspace-navigation" className={"oa-sidebar " + (menu ? "open" : "")}>
+        {compactNavigation && menu && <button className="oa-nav-dismiss" aria-label="Close sidebar" onClick={() => setMenu(false)} />}
+        <aside id="workspace-navigation" className={"oa-sidebar " + (menu ? "open" : "")} inert={!sidebarVisible} aria-hidden={!sidebarVisible}>
           <nav aria-label="Pages">
             {navigation.map(([key, icon, label]) => (
               <a
@@ -104,7 +134,7 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
             Choose what to keep.
           </p>
         </aside>
-        <main className={`oa-main ${view === "Home" ? "oa-home-main" : ""}`}>
+        <main className={`oa-main ${view === "Home" ? "oa-home-main" : ""}`} inert={compactNavigation && menu}>
           {error && (
             <div role="alert" className="oa-error">
               {error}

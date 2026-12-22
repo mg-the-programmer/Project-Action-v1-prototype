@@ -51,6 +51,8 @@ def test_registers_core_feedback_and_trigger_word_tools() -> None:
         "log_feedback", "rate_retrieval", "add_trigger_word", "list_trigger_words", "journal_and_recall",
         "push_to_notion",
         "get_persona_prompt", "export_memory_snapshot",
+        "create_note", "create_journal", "create_finding", "upload_audio",
+        "append_journal_note", "search_action", "get_action_record", "recall_context",
     }
 
 

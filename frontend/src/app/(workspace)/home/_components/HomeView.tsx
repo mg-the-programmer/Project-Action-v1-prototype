@@ -4,6 +4,7 @@ import { useState } from "react";
 import { call } from "@/shared/lib/organizer-client";
 import { type HomeSection } from "@/shared/types/organizer";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
+import { HomeTodos } from "./HomeTodos";
 
 export function HomeView() {
   const [homeProject, setHomeProject] = useState("");
@@ -89,9 +90,10 @@ export function HomeView() {
     return <div className="oa-home">
       {heading(state!.preferences.title, "See what needs a decision, then choose where to focus.",
         <div className="oa-heading-actions"><button onClick={() => setCustomization({ ...state!.preferences })}>Customize Home</button><button className="oa-primary" onClick={() => go("NewJournal")}>Add a journal</button></div>)}
+      <HomeTodos />
       {!state!.sources.length && !work.length && <div className="oa-home-start"><p>Your workspace starts with your own thoughts.</p><button className="oa-text" onClick={() => go("Batch")}>Import earlier journals & notes →</button></div>}
       {sections.map((section) => <div key={section}>{sectionContent[section]}</div>)}
-      {!sections.length && <p>All Home sections are hidden. Choose sections in Customize Home.</p>}
+      {!sections.length && <p>Choose sections in Customize Home to show your focus and recent activity.</p>}
     </div>;
 
 }

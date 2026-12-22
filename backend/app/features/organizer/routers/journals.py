@@ -38,6 +38,11 @@ async def search_sources(request: Request, application: WorkspaceApplication):
     sources = sorted((s for s in application.store.read()['sources'] if (not source_type or s['type'] == source_type) and all(term in (s['title']+'\n'+s['text']).lower() for term in terms)), key=lambda s: s['createdAt'], reverse=True)
     return json_response({'sources': sources, 'total': len(sources), 'search': 'local-text'})
 
+@router.post('/journals/retranscribe', tags=['Journals'])
+async def retranscribe_journals(application: WorkspaceApplication):
+    return json_response(application.organizer.retranscribe_all())
+
+
 @router.get('/sources/{source_id}', tags=['Journals'])
 async def get_source(source_id: str, application: WorkspaceApplication):
     return json_response(application.organizer.source(source_id))

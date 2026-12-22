@@ -2,6 +2,8 @@
 
 **Status:** accepted, 2026-10-09
 
+Superseded for provider selection on 2026-10-10 by [ADR 0008](0008-scribe-only-organizer-transcription.md), at the owner's request to use ElevenLabs Scribe exclusively.
+
 The owner explicitly requested Whisper instead of ElevenLabs, using the existing OpenAI API key. The connected organizer now sends recordings to the configured OpenAI-compatible `/audio/transcriptions` endpoint with `OPENAI_API_KEY`, model `whisper-1` and `verbose_json`. An ElevenLabs key or an older transcription-model override cannot change that selection.
 
 Whisper's segment timestamps feed the organizer's existing transcript and playback contract. Saved original bytes, filenames and MIME metadata remain unchanged. The outbound adapter sends a byte-backed file and corrects a detected M4A container's request filename and MIME type to `.m4a` and `audio/mp4`.

@@ -101,9 +101,9 @@ class Organizer:
             try:
                 async with self._slots:
                     await work()
-            except Exception:
+            except Exception as error:
                 # Each work operation owns its safe saved failure state.
-                diagnostic("job.failed", reason="unknown")
+                diagnostic("job.failed", **failure_metadata(error))
             finally:
                 self.jobs.discard(key)
         task = asyncio.create_task(run())
@@ -305,7 +305,7 @@ class Organizer:
         from .assistance import eligible_sources
         try:
             source = self.source(source_id)
-            if not source["text"].strip():
+            if source.get("retranscriptionPending") or not source["text"].strip():
                 if not source.get("audioFile"):
                     raise InputError("No readable text. Add a transcript to continue.")
                 self._update_source(source_id, status="transcribing", error=None)
@@ -317,8 +317,7 @@ class Organizer:
                 if not result["text"].strip():
                     raise InputError(
                         "No speech was transcribed. The recording is safe; add a transcript or retry.")
-                self._update_source(
-                    source_id, text=result["text"], segments=clean_segments(result.get("segments")))
+                self._save_transcription(source_id, result)
                 source = self.source(source_id)
             self._update_source(source_id, status="analyzing", error=None)
             diagnostic("source.stage", sourceId=source_id, stage="analyzing")
@@ -347,7 +346,68 @@ class Organizer:
             return source
         return self.store.update(update)
 
+    def _save_transcription(self, source_id, result):
+        def save(state):
+            source = next(s for s in state["sources"] if s["id"] == source_id)
+            version = source.get("sourceVersion", 1)
+            if source["text"].strip():
+                snapshot = {"text": source["text"], "digest": source["digest"],
+                            "segments": copy.deepcopy(source["segments"]), "at": now(), "version": version}
+                if source.get("originalFile"):
+                    snapshot["originalFile"] = source["originalFile"]
+                source.setdefault("versions", []).append(snapshot)
+                for item in state["items"]:
+                    for entry in [item, *item.get("history", [])]:
+                        if entry.get("sourceId") == source_id:
+                            entry.setdefault("sourceVersion", version)
+                for link in state["links"]:
+                    for endpoint, field in [("from", "fromVersion"), ("to", "toVersion")]:
+                        linked = endpoint_source(state, link[endpoint])
+                        if linked and linked["id"] == source_id:
+                            item = next((i for i in state["items"] if i["id"] == link[endpoint]), {})
+                            link.setdefault(field, item.get("sourceVersion", version))
+                source["sourceVersion"] = version + 1
+            source.update(text=result["text"], segments=clean_segments(result.get("segments")),
+                          transcriptionProvider="elevenlabs", transcriptionModel="scribe_v2", retranscribedAt=now())
+            source.pop("retranscriptionPending", None)
+        self.store.update(save)
+
+    def retranscribe_all(self):
+        state = self.store.read()
+        journals = [s for s in state["sources"] if s["type"] == "journal" and s.get("audioFile")]
+        if "retranscribe-journals" in self.jobs:
+            return {"queued": 0, "skipped": len(journals), "alreadyRunning": True}
+        if not getattr(self.providers, "transcriptionConfigured", getattr(self.providers, "configured", False)):
+            raise InputError("Configure the ElevenLabs key before re-transcribing journals.", 503)
+        busy_threads = {t["id"] for t in state["threads"] if t.get("busy")}
+        ids = [s["id"] for s in journals if s["id"] not in self.jobs
+               and s.get("threadId") not in busy_threads]
+        if not ids:
+            return {"queued": 0, "skipped": len(journals), "alreadyRunning": False}
+
+        def queue(state):
+            for source in state["sources"]:
+                if source["id"] in ids:
+                    source.update(status="saved", retranscriptionPending=True)
+                    source.pop("error", None)
+        self.store.update(queue)
+        self.jobs.update(ids)
+
+        async def run_batch():
+            # Finish each journal before changing the next one: analysis retains
+            # a stable view of the other journals and their versioned evidence.
+            try:
+                for source_id in ids:
+                    await self.process(source_id)
+                    self.jobs.discard(source_id)
+            finally:
+                self.jobs.difference_update(ids)
+        self.enqueue("retranscribe-journals", run_batch)
+        return {"queued": len(ids), "skipped": len(journals) - len(ids), "sourceIds": ids, "alreadyRunning": False}
+
     def retry(self, source_id):
+        if source_id in self.jobs:
+            raise InputError("Wait for this journal to finish processing.")
         source = self.source(source_id)
         if source.get("threadId") and any(t["id"] == source["threadId"] and t.get("busy") for t in self.store.read()["threads"]):
             raise InputError("Wait for the reflection to finish processing.")

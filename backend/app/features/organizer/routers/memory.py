@@ -6,6 +6,12 @@ from ..dependencies import WorkspaceApplication
 router = APIRouter(route_class=OrganizerRoute)
 
 
+@router.post('/recall', tags=['Memory'])
+async def recall(request: Request, application: WorkspaceApplication):
+    body = await object_body(request)
+    return json_response(await application.memory.recall(body.get('query'), body.get('limit', 3)))
+
+
 @router.get('/context', tags=['Memory'])
 async def context(request: Request, application: WorkspaceApplication):
     return json_response(await application.memory.context(request.query_params.get('query')))

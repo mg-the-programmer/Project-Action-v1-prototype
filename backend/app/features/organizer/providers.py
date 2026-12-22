@@ -7,9 +7,13 @@ import json
 import math
 import os
 import re
+import time
+import logging
 from pathlib import Path
 
 import httpx
+from ...core.logging import diagnostic, failure_details
+from backend.shared.transcription import normalize_transcript
 
 from .assistance import KINDS, validate_analysis, require_current_request
 from .evidence import owner_entry_source
@@ -30,8 +34,8 @@ def failure_metadata(error):
     if isinstance(error, (ConnectionRefusedError, httpx.ConnectError)):
         return {"reason": "connection"}
     if isinstance(error, ProviderFailure):
-        return {"httpStatus": error.httpStatus, "reason": error.reason}
-    return {"reason": "unknown"}
+        return {"httpStatus": error.httpStatus, "reason": error.reason, "errorType": type(error).__name__}
+    return failure_details(error)
 
 
 def connection_refused(error):
@@ -48,11 +52,6 @@ def connection_refused(error):
                        getattr(current, "__context__", None)) if e)
         pending.extend(getattr(current, "exceptions", ()))
     return False
-
-
-def diagnostic(event, **details):
-    from .knowledge import now
-    print(json.dumps({"time": now(), "event": event, **details}), flush=True)
 
 
 def response_json(response, service):
@@ -86,9 +85,31 @@ class ConfiguredProviders:
         self.env = dict(os.environ if env is None else env)
         self.transport = transport
         self.configured = bool(self.env.get("OPENAI_API_KEY"))
-        self.analysisConfigured = self.transcriptionConfigured = self.configured
+        self.analysisConfigured = self.configured
+        self.transcription_key = self.env.get("ELEVENLABS_API_KEY") or self.env.get("ELEVENLAB_API_KEY", "")
+        self.transcriptionConfigured = bool(self.transcription_key)
 
     async def request(self, url, **kwargs):
+        started = time.monotonic()
+        details = {'operation': 'transcription' if url.endswith('/speech-to-text') else 'journal.analysis'}
+        model = (kwargs.get('json') or {}).get('model') or (kwargs.get('data') or {}).get('model_id')
+        if isinstance(model, str) and re.fullmatch(r'[A-Za-z0-9._:/-]{1,100}', model):
+            details['model'] = model
+        require_current_request()
+        diagnostic('provider.started', **details)
+        try:
+            response = await self._send(url, **kwargs)
+            if response.is_success:
+                diagnostic('provider.completed', **details, httpStatus=response.status_code, durationMs=round((time.monotonic()-started)*1000))
+            else:
+                error = httpx.HTTPStatusError('Provider request failed', request=httpx.Request('POST', 'https://provider.invalid'), response=response)
+                diagnostic('provider.failed', level=logging.ERROR, **details, **failure_details(error), durationMs=round((time.monotonic()-started)*1000))
+            return response
+        except Exception as error:
+            diagnostic('provider.failed', level=logging.ERROR, **details, **failure_details(error), durationMs=round((time.monotonic()-started)*1000))
+            raise
+
+    async def _send(self, url, **kwargs):
         # A fresh client avoids reusing a poisoned connection after refusal. There is no
         # five-minute read-idle timer: asyncio enforces the whole operation deadline.
         if self.transport:
@@ -111,7 +132,7 @@ class ConfiguredProviders:
     async def transcribe(self, file, name=None):
         if not self.transcriptionConfigured:
             raise RuntimeError(
-                "Audio is saved. Configure OPENAI_API_KEY for Whisper transcription, or add a transcript to continue.")
+                "Audio is saved. Configure ELEVENLABS_API_KEY (or ELEVENLAB_API_KEY) for Scribe transcription, or add a transcript to continue.")
         if isinstance(file, (str, Path)):
             path = Path(file)
             data, name, mime = path.read_bytes(), name or path.name, "application/octet-stream"
@@ -119,18 +140,19 @@ class ConfiguredProviders:
             data, name, mime = file.data, name or file.name, file.content_type
         if data[4:12] == b"ftypM4A ":
             name, mime = re.sub(r"\.[^.]*$", "", name) + ".m4a", "audio/mp4"
-        request = dict(headers=self.headers(), files={"file": (name, data, mime)}, data={
-                       "model": "whisper-1", "response_format": "verbose_json"})
+        endpoint = "https://api.elevenlabs.io/v1/speech-to-text"
+        request = dict(headers={"xi-api-key": self.transcription_key}, files={"file": (name, data, mime)}, data={
+                       "model_id": "scribe_v2", "timestamps_granularity": "word", "diarize": "false"})
         async with asyncio.timeout(600):
             try:
-                response = await self.request(self.url("/audio/transcriptions"), **request)
+                response = await self.request(endpoint, **request)
             except (ConnectionRefusedError, httpx.ConnectError) as error:
                 if not connection_refused(error):
                     raise
                 await asyncio.sleep(.5)
                 diagnostic("transcription.retry", attempt=2, reason="connection")
-                response = await self.request(self.url("/audio/transcriptions"), **request)
-        payload = response_json(response, "Transcription")
+                response = await self.request(endpoint, **request)
+        payload = normalize_transcript(response_json(response, "Transcription"))
         return {"text": str(payload.get("text") or ""), "segments": clean_segments(payload.get("segments"))}
 
     async def analyze(self, sources, context, items, mode, relevance=None, topics=None):

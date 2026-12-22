@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "prototype:investigation": "bun run dev",
+    "prototype:journal": "bun run dev",
     "dev": "next dev --hostname 127.0.0.1 --port 3000",
     "build": "next build",
     "start": "bun scripts/start-production.ts",

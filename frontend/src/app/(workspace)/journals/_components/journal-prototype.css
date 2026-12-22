@@ -1,0 +1,105 @@
+/* Throwaway journal layout styles; all rules are scoped to this preview. */
+.jp-prototype { padding-bottom: 100px; --jp-sage: #42634f; }
+.jp-prototype a { color: var(--accent); text-decoration: none; }
+.jp-breadcrumb { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--soft); flex-wrap: wrap; }
+.jp-preview-badge { margin-left: auto; padding: 3px 9px; border: 1px dashed var(--line); border-radius: 4px; font-size: 10px; }
+.jp-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 30px; margin: 32px 0 22px; }
+.jp-kicker { display: block; font-size: 10px; font-weight: 600; letter-spacing: 1.4px; color: var(--accent); }
+.jp-header h1 { margin: 10px 0 12px; max-width: 780px; overflow-wrap: anywhere; }
+.jp-header p { font-size: 13px; }
+.oa-root .jp-journal-picker { flex: 0 0 200px; margin: 0; font-size: 11px; }
+.jp-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 25px; font-size: 11px; color: var(--soft); padding-bottom: 24px; border-bottom: 1px solid var(--line); margin-bottom: 28px; }
+.jp-summary > span:first-child { color: var(--accent); display: flex; align-items: center; gap: 7px; }
+.jp-summary i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.oa-root .jp-prototype section + section { margin-top: 0; }
+.jp-panel { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); min-width: 0; overflow: hidden; padding: 24px; }
+.jp-panel-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.jp-panel-heading h2 { font-size: 17px; }
+.jp-count { flex-shrink: 0; display: inline-flex; justify-content: center; align-items: center; min-width: 23px; height: 23px; padding: 0 6px; border-radius: 6px; background: var(--wash); font-size: 11px; color: var(--soft); font-weight: 500; }
+.jp-reader-caption { font-size: 9px; letter-spacing: 1.4px; color: var(--soft); }
+.jp-reader > .oa-muted { margin-top: 14px; line-height: 1.7; }
+.jp-reader .oa-original { max-height: 460px; overflow-y: auto; scrollbar-width: thin; padding: 18px 10px 18px 0; margin: 8px 0 0; font-size: 14px; line-height: 1.95; }
+.jp-reader audio { height: 42px; margin: 20px 0 12px; }
+.jp-reader .oa-actions { flex-wrap: wrap; margin-top: 18px; }
+.jp-panel-description { font-size: 12px; margin-bottom: 14px !important; }
+.jp-containers { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, .9fr); align-items: start; gap: 26px; }
+.jp-reading-column { display: grid; gap: 22px; min-width: 0; }
+.jp-organized-column { min-width: 0; display: grid; gap: 12px; }
+.jp-section-intro { padding: 0 2px 8px; }
+.jp-section-intro h2 { font-size: 18px; margin: 6px 0 8px; }
+.jp-section-intro p { font-size: 12px; line-height: 1.65; max-width: 350px; }
+.oa-root .jp-group { margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.oa-root .jp-group > summary { display: flex; align-items: center; gap: 12px; padding: 18px; font-size: 14px; font-weight: 600; color: var(--ink); list-style: none; }
+.jp-group > summary .jp-count { margin-left: auto; }
+.jp-group > summary:hover { background: var(--wash); }
+.jp-symbol { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; background: var(--accent-wash); color: var(--accent); border-radius: 8px; font-size: 16px; flex-shrink: 0; }
+.jp-symbol-idea { background: #f9f0dc; color: #987d42; }
+.jp-symbol-learning { background: #eaf0f8; color: #5c7895; }
+.jp-symbol-belief { background: #f1eaf6; color: #8a6ca2; }
+.jp-group-body { padding: 16px; border-top: 1px solid var(--line); background: var(--paper); max-height: 640px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.jp-group-references > .jp-group-body { max-height: 360px; }
+.jp-chevron { display: inline-block; color: var(--soft); font-size: 15px; flex-shrink: 0; transition: transform .15s; }
+.jp-group[open] > summary > .jp-chevron, .jp-row[open] > summary > .jp-chevron { transform: rotate(180deg); }
+.jp-prototype summary::-webkit-details-marker { display: none; }
+.oa-root .jp-row { border: 1px solid var(--line); border-radius: 9px; padding: 0; margin: 0; background: var(--panel); overflow: hidden; }
+.oa-root .jp-row + .jp-row { margin-top: 12px; }
+.jp-row[open] { box-shadow: 0 2px 6px #17251c05; }
+.oa-root .jp-row > summary { display: grid; grid-template-columns: minmax(0, 1fr) 20px; align-items: start; gap: 10px 14px; padding: 18px; color: var(--ink); font-size: 14px; list-style: none; }
+.jp-row-title { grid-column: 1; min-width: 0; line-height: 1.65; font-weight: 600; overflow-wrap: anywhere; }
+.jp-row > summary > .jp-status { grid-column: 1; justify-self: start; }
+.jp-row > summary > .jp-chevron { grid-column: 2; grid-row: 1; text-align: center; width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 5px; font-size: 12px; }
+.jp-row[open] > summary { border-bottom: 1px solid var(--line); background: var(--accent-wash); }
+.jp-row > summary:hover .jp-row-title { color: var(--accent); }
+.jp-status { font-size: 10px; border-radius: 5px; padding: 3px 8px; flex-shrink: 0; color: var(--accent); background: var(--accent-wash); border: 1px solid #37645218; line-height: 1.5; }
+.jp-status-suggested { color: #8c7135; background: #fbf4e4; }
+.jp-row-body { padding: 18px; font-size: 13px; }
+.oa-root .jp-row-body p { margin: 0; color: var(--ink); line-height: 1.85; overflow-wrap: anywhere; }
+.oa-root .jp-row-body .jp-description { margin-bottom: 20px; }
+.jp-row-body > small { display: block; font-size: 10px; color: var(--soft); margin-top: 8px; }
+.oa-root .jp-row-body blockquote { margin: 0 16px 16px; padding: 0 0 0 12px; font-size: 13px; line-height: 1.95; color: var(--ink); border-left: 2px solid #b9c9be; overflow-wrap: anywhere; }
+.oa-root .jp-passage { padding: 0; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); overflow: hidden; }
+.oa-root .jp-passage > summary { display: flex; align-items: center; gap: 9px; padding: 12px 14px; list-style: none; font-size: 11px; font-weight: 550; color: var(--accent); }
+.jp-passage > summary > span:first-child { font-size: 20px; line-height: 1; }
+.jp-passage > summary > .jp-chevron { margin-left: auto; }
+.jp-passage[open] > summary > .jp-chevron { transform: rotate(180deg); }
+.jp-item-meta { display: flex; flex-wrap: wrap; gap: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.jp-item-meta > span { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--ink); }
+.jp-item-meta small { font-size: 9px; text-transform: uppercase; letter-spacing: .8px; color: var(--soft); }
+.jp-connection-label { font-size: 10px; font-weight: 550; color: var(--accent); margin-bottom: 8px; }
+.jp-comments { padding: 14px; margin-bottom: 16px; border-radius: 6px; background: var(--wash); }
+.jp-comments > small { display: block; color: var(--soft); font-size: 10px; margin-bottom: 6px; }
+.jp-row-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 14px; }
+.jp-reference-category + .jp-reference-category { margin-top: 22px; }
+.oa-root .jp-reference-category h3 { display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 600; color: var(--ink); letter-spacing: 0; margin: 0 0 12px; }
+.jp-reference-category h3 span { font-size: 10px; font-weight: 500; color: var(--soft); background: var(--panel); border: 1px solid var(--line); border-radius: 5px; min-width: 20px; text-align: center; padding: 1px 4px; }
+.jp-footnote { font-size: 10px; padding: 3px; }
+.jp-empty { padding: 18px 0; font-size: 12px; }
+.jp-notes { background: var(--panel); }
+.jp-notes label { font-size: 11px; margin: 12px 0; }
+.jp-notes textarea { background: var(--paper); font-size: 12px; line-height: 1.7; border-radius: 8px; }
+.jp-note-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.jp-note-footer small { font-size: 10px; color: var(--soft); }
+.jp-saved-note { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.jp-saved-note > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.jp-saved-note small { font-size: 10px; color: var(--soft); }
+.jp-saved-note p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: var(--ink); }
+.jp-saved-note form button + button { margin-left: 8px; }
+.jp-notice { border: 1px solid var(--line); border-radius: 8px; background: var(--accent-wash); padding: 10px 14px; font-size: 12px; margin-bottom: 20px !important; color: var(--accent) !important; }
+.oa-root .jp-state { margin: 32px 0 0; padding-top: 15px; }
+.jp-state pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 250px; overflow: auto; font-size: 10px; padding: 14px; background: var(--wash); }
+@media (max-width: 1100px) {
+  .jp-containers { grid-template-columns: minmax(0, 1fr) minmax(260px, .85fr); gap: 18px; }
+  .jp-header { display: block; }
+  .oa-root .jp-journal-picker { max-width: 280px; margin-top: 18px; }
+}
+@media (max-width: 760px) {
+  .jp-containers { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .jp-organized-column { grid-row: 1; }
+  .jp-header h1 { font-size: 28px; }
+  .jp-panel { padding: 19px; }
+  .jp-reader .oa-original { max-height: 340px; }
+  .jp-note-footer { flex-wrap: wrap; }
+  .oa-root .jp-row > summary { gap: 8px; }
+  .jp-group-body { padding: 12px; max-height: 640px; }
+  .oa-root .jp-row > summary, .jp-row-body { padding: 16px; }
+}

@@ -12,7 +12,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Project Action API", version="0.3.0", lifespan=lifespan)
     app.state.settings_override = settings
     app.state.settings = configuration
-    app.add_middleware(CORSMiddleware, allow_origins=list(configuration.allowed_origins), allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+    app.add_middleware(CORSMiddleware, allow_origins=list(configuration.allowed_origins), allow_credentials=True, allow_methods=["*"], allow_headers=["*"], expose_headers=['X-Request-ID'])
     app.include_router(insights_router)
     app.include_router(insights_router, prefix="/api/legacy", include_in_schema=False)
     app.include_router(organizer_router)

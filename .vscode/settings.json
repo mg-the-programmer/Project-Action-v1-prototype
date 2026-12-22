@@ -1,5 +1,8 @@
 {
+  "python.defaultInterpreterPath": "${workspaceFolder}/backend/.venv/Scripts/python.exe",
   "python.analysis.extraPaths": [
-    "c:\\Users\\alpha\\.vscode\\extensions\\ms-security.ms-sentinel-2.3.0\\python"
+    "c:\\Users\\alpha\\.vscode\\extensions\\ms-security.ms-sentinel-2.3.0\\python",
+    "c:\\Users\\alpha\\.vscode\\extensions\\ms-security.ms-sentinel-2.4.0\\python",
+    "c:\\Users\\alpha\\.vscode\\extensions\\ms-security.ms-sentinel-2.4.1\\python"
   ]
 }

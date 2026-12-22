@@ -2,6 +2,7 @@
 
 import { call, type Source } from "@/shared/lib/organizer-client";
 import { SourceEvidence } from "@/shared/components/SourceEvidence";
+import { JournalNotes } from "@/shared/components/JournalNotes";
 import { date, statusLabel } from "@/shared/workspace/presentation";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
 
@@ -9,6 +10,9 @@ export function JournalsView() {
   const { act, busy, captureThread, confirmed, empty, go, heading, itemCard, query, readerVersion, selected, setIgnore, setModal, setQuery, setSourceModal, sourceById, sourceRow, state } = useWorkspaceContext();
 
     const source = sourceById(selected);
+    const audioJournals = state!.sources.filter((s) => s.type === "journal" && s.audioFile);
+    const pendingRetranscriptions = audioJournals.filter((s) => s.retranscriptionPending && ["saved", "transcribing", "analyzing"].includes(s.status));
+    const processing = audioJournals.some((s) => ["saved", "transcribing", "analyzing"].includes(s.status));
     const links = source
       ? state!.links.filter(
           (l) =>
@@ -99,6 +103,7 @@ export function JournalsView() {
                 </button>
               )}
             </div>
+            <JournalNotes key={source.id} source={source} />
           </article>
           <aside className="oa-context">
             <h2>References</h2>
@@ -145,6 +150,14 @@ export function JournalsView() {
           "Every thought has a home.",
           "Open the original journal or note, then follow its references.",
         )}
+        {!!audioJournals.length && <div className="oa-panel">
+          <div className="oa-actions"><button disabled={busy || processing || !state!.configuration.transcription} onClick={() => void act(async () => {
+            const result = await call<{ queued: number; skipped: number; alreadyRunning: boolean }>("journals/retranscribe", "POST", {});
+            return result.alreadyRunning ? "Journal re-transcription is already running." : `${result.queued} journals queued for re-transcription.${result.skipped ? ` ${result.skipped} busy journals were skipped.` : ""}`;
+          }, "Re-transcription queued.")}>{pendingRetranscriptions.length ? "Re-transcribing journals…" : "Re-transcribe all journals"}</button></div>
+          <p className="oa-muted">Transcribe all {audioJournals.length} recorded journals again with ElevenLabs Scribe v2. Uses your ElevenLabs credits. Original recordings and earlier transcripts stay available.</p>
+          {!!pendingRetranscriptions.length && <p role="status">{pendingRetranscriptions.length} journals waiting or being re-transcribed. Each journal shows its progress below.</p>}
+        </div>}
         <label>
           Find a journal or note
           <input

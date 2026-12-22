@@ -16,7 +16,12 @@ export const kinds = [
 export type Kind = (typeof kinds)[number];
 export type Lane = "Now" | "Next" | "Later";
 export type Segment = { text: string; start: number; end?: number };
+export type CaptureProvenance = { client?: string; chat_id?: string; chat_title?: string; source_urls?: string[] };
+export type JournalNote = { id: string; text: string; at: string; updatedAt?: string; provenance?: CaptureProvenance; history?: { text: string; at: string }[] };
 export type Source = {
+  additionalNotes?: JournalNote[];
+  provenance?: CaptureProvenance;
+  captureKey?: string;
   id: string;
   title: string;
   type: "journal" | "note";
@@ -52,12 +57,17 @@ export type Source = {
   analyzedDigest?: string;
   analysisVersion?: number;
   analyzedAt?: string;
+  retranscriptionPending?: boolean;
+  retranscribedAt?: string;
+  transcriptionModel?: string;
   sourceVersion?: number;
   contextDigest?: string;
   memoryCoverage?: {method:string;error?:string};
   versions?: { text: string; digest: string; segments: Segment[]; at: string; originalFile?: string; version: number }[];
 };
 export type Item = {
+  provenance?: CaptureProvenance;
+  captureKey?: string;
   event?: string;
   meaning?: string;
   lesson?: string;
@@ -144,6 +154,7 @@ export const defaultPreferences = (): Preferences => ({
   sidebar: "shown",
 });
 export type Workspace = {
+  todos?: Todo[];
   baseline?: {ready:boolean;markedAt?:string};
   topics?: Topic[];
   version: 1;
@@ -160,6 +171,7 @@ export type Workspace = {
 export type NotionSelection = { id: string; type: "page" | "data_source" | "database" };
 export type NotionState = { selected: NotionSelection[]; syncOnOpen: boolean; busy: boolean; lastAttempt?: string; lastSuccess?: string; error?: string; summary?: { imported: number; updated: number; unchanged: number; excluded: number } };
 export type Topic = {id:string;title:string;description:string;createdAt:string};
+export type Todo = { id: string; title: string; done: boolean; createdAt: string; completedAt?: string };
 export const emptyWorkspace = (): Workspace => ({
   version: 1,
   sources: [],

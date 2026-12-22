@@ -35,8 +35,7 @@ export function SettingsView() {
                 : "Needs configuration"}
             </span>
             <p>
-              Uses authenticated ElevenLabs when configured, otherwise the
-              configured OpenAI-compatible transcription endpoint. If
+              Uses ElevenLabs Scribe v2 for voice transcription. If
               unavailable, recordings remain playable and you can add a
               transcript.
             </p>

@@ -3,7 +3,59 @@ from __future__ import annotations
 
 import logging
 import re
+import json
+from contextvars import ContextVar
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
+
+request_id = ContextVar('diagnostic_request_id', default=None)
+
+
+def diagnostic(event, *, level=None, **details):
+    """Callers supply metadata only: never bodies, exception messages or secrets."""
+    record = {'time': datetime.now(timezone.utc).isoformat(), 'event': event, **details}
+    if request_id.get():
+        record['requestId'] = request_id.get()
+    if level is None:
+        level = logging.ERROR if event.endswith('.failed') else logging.WARNING if event.endswith(('.fallback', '.retry')) else logging.INFO
+    logging.getLogger('uvicorn.error').log(level, json.dumps(record))
+
+
+def failure_details(error):
+    import httpx
+    details = {'errorType': type(error).__name__, 'reason': 'invalid_response' if isinstance(error, (ValueError, KeyError, TypeError)) else 'unknown'}
+    if isinstance(error, (TimeoutError, httpx.TimeoutException)):
+        details['reason'] = 'timeout'
+    elif isinstance(error, httpx.RequestError):
+        details['reason'] = 'connection'
+    elif isinstance(error, httpx.HTTPStatusError):
+        response = error.response
+        status = response.status_code
+        details.update(httpStatus=status, reason={401: 'authentication', 403: 'authentication', 404: 'configuration', 429: 'quota'}.get(status, 'provider_error'))
+        identifier = response.headers.get('x-request-id', '')
+        if re.fullmatch(r'[A-Za-z0-9_-]{1,100}', identifier):
+            details['providerRequestId'] = identifier
+        try:
+            payload = response.json().get('error', {})
+            code, parameter, message = payload.get('code'), payload.get('param'), str(payload.get('message', '')).lower()
+            # Classify free-form provider messages without recording their contents.
+            if 'maximum input length' in message or 'maximum context length' in message:
+                details['reason'] = 'input_too_long'
+            elif 'tokens' in message and ('300000' in message or '300,000' in message):
+                details['reason'] = 'batch_too_large'
+            elif code in ('model_not_found', 'invalid_model', 'unsupported_model') or parameter == 'model':
+                details['reason'] = 'model'
+            elif parameter == 'dimensions':
+                details['reason'] = 'dimensions'
+            elif code in ('insufficient_quota', 'quota_exceeded', 'rate_limit_exceeded'):
+                details['reason'] = 'quota'
+            if code in ('invalid_request_error', 'model_not_found', 'invalid_model', 'unsupported_model', 'insufficient_quota', 'quota_exceeded', 'rate_limit_exceeded'):
+                details['providerCode'] = code
+            if parameter in ('input', 'model', 'dimensions', 'response_format'):
+                details['providerParameter'] = parameter
+        except (ValueError, TypeError, AttributeError):
+            pass
+    return details
 
 
 class LocalAccessFilter(logging.Filter):
@@ -18,7 +70,10 @@ class LocalAccessFilter(logging.Filter):
             prefix = "/api/legacy"
         elif path.startswith("/api/"):
             from .http import _route_shape
-            record.args = (address, method, _route_shape(path[len("/api/"):]), version, status)
+            shape = _route_shape(path[len("/api/"):])
+            if method == 'GET' and shape in ('/api/workspace', '/api/notion', '/api/baseline') and int(status) < 400:
+                return False
+            record.args = (address, method, shape, version, status)
             return True
         else:
             prefix = ""

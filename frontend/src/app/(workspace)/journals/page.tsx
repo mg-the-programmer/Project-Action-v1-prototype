@@ -1,5 +1,5 @@
-import { JournalsView } from "./_components/JournalsView";
+import { JournalPrototypeEntry } from "./_components/JournalPrototype";
 
 export default function Page() {
-  return <JournalsView />;
+  return <JournalPrototypeEntry />;
 }

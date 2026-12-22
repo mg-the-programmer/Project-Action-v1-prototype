@@ -20,6 +20,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from backend.shared.environment import REPOSITORY_ROOT, load_environment_file
+from backend.shared.transcription import normalize_transcript
 ELEVENLABS_STT_URL = "https://api.elevenlabs.io/v1/speech-to-text"
 AUDIO_EXTENSIONS = {".mp3", ".mp4", ".m4a", ".wav", ".webm", ".flac", ".ogg"}
 
@@ -46,39 +47,6 @@ def input_files(input_path: Path) -> list[Path]:
     return sorted(
         (path for path in input_path.iterdir() if path.is_file() and path.suffix.lower() in AUDIO_EXTENSIONS),
         key=lambda path: path.name.lower(),
-    )
-
-
-def normalize_transcript(data: dict[str, Any]) -> dict[str, Any]:
-    """Convert the ElevenLabs word payload into the chunking pipeline contract."""
-    timed_words = [
-        word
-        for word in data.get("words", [])
-        if word.get("text", "").strip() and "start" in word and "end" in word
-    ]
-    words = [
-        {"word": word["text"].strip(), "start": word["start"], "end": word["end"]}
-        for word in timed_words
-    ]
-    segments: list[dict[str, Any]] = []
-    current: list[dict[str, Any]] = []
-    previous_speaker: Any = None
-    for raw_word, word in zip(timed_words, words):
-        speaker = raw_word.get("speaker_id")
-        if current and (word["start"] - current[-1]["end"] > 1.0 or speaker != previous_speaker):
-            _append_segment(segments, current)
-            current = []
-        current.append(word)
-        previous_speaker = speaker
-    if current:
-        _append_segment(segments, current)
-    return {"text": data.get("text", ""), "segments": segments, "words": words}
-
-
-def _append_segment(segments: list[dict[str, Any]], words: list[dict[str, Any]]) -> None:
-    """Append one chunking-compatible segment from consecutive timestamped words."""
-    segments.append(
-        {"start": words[0]["start"], "end": words[-1]["end"], "text": " ".join(word["word"] for word in words)}
     )
 
 

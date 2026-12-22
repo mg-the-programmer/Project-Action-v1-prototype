@@ -40,13 +40,17 @@ Ask and portable context use confirmed eligible memory. Configured semantic retr
 
 ## Provider configuration
 
+In **Journals & notes**, **Re-transcribe all journals** queues fresh Scribe v2 transcription for every audio-backed journal, even when it already has text. Notes and text-only journals are excluded. The operation uses ElevenLabs credits and processes journals in order, with per-journal progress and failures. Duplicate triggers during a running batch do not queue another batch; journals already busy with another operation are skipped.
+
+Successful re-transcription retains the earlier text and timestamps as a source version, pins existing knowledge and connections to their evidence version, then runs the existing journal analysis. Failed requests retain the previous text and recording; **Retry** repeats transcription when it is still pending, including after restart.
+
 The FastAPI backend loads the existing root `.env`:
 
 - `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_BASE_URL`: journal analysis through the configured OpenAI-compatible chat provider.
-- `OPENAI_API_KEY` and `OPENAI_BASE_URL`: authenticated Whisper transcription through the configured OpenAI-compatible `/audio/transcriptions` endpoint, using model `whisper-1` and `verbose_json` with timestamped segments. The same existing key serves chat and transcription; a compatible chat endpoint must also support Whisper.
+- `ELEVENLABS_API_KEY` (or the existing `ELEVENLAB_API_KEY` name): authenticated transcription through ElevenLabs `/v1/speech-to-text`, always using `scribe_v2`. Word timings are normalized into timestamped segments for playback. Language is detected automatically to preserve multilingual journals.
 - Recordings are sent as byte-backed multipart files. A detected M4A container imported with an MP4 filename uses `.m4a` and `audio/mp4` only in the transcription request; its saved original and displayed metadata remain unchanged. Other formats keep their request filename and type.
-- Whisper requests can run for up to 10 minutes to accommodate longer recordings. A refused connection receives one automatic retry after a short pause, using a fresh connection within the same deadline. HTTP provider errors and timeouts do not receive automatic retries. Exhausted connection failures and timeouts preserve the recording and show a retry or supplied-transcript option.
-- The organizer always uses Whisper for recordings, even if `ELEVENLABS_API_KEY` is present. `OPENAI_TRANSCRIPTION_MODEL` does not override `whisper-1`. Without `OPENAI_API_KEY`, transcription is shown as unconfigured; recordings remain saved and accept a supplied transcript.
+- Scribe requests can run for up to 10 minutes. A refused connection receives one automatic retry after a short pause, using a fresh connection within the same deadline. HTTP provider errors and timeouts do not receive automatic retries. Failures preserve the recording and show a retry or supplied-transcript option.
+- Transcription uses Scribe exclusively; no OpenAI fallback or transcription-model override is used. Without an ElevenLabs key, transcription is shown as unconfigured. OpenAI configuration continues to serve analysis and optional semantic memory independently.
 - `SUPABASE_URL`, `SUPABASE_KEY`: optional import of existing knowledge.
 - `OPENAI_EMBEDDING_MODEL`: optional semantic memory model; defaults to `text-embedding-3-large` with 1536 dimensions through the configured OpenAI-compatible endpoint.
 - `OPENAI_IMAGE_MODEL`: optional runtime recreation model through the configured OpenAI-compatible endpoint. Without it, Happy mornings remains available and image generation shows its setup requirement.

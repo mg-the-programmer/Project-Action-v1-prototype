@@ -109,12 +109,16 @@ def _segments(state, source):
 def eligible_sources(state):
     result = []
     for source in state['sources']:
-        if not source['text'].strip():
+        if not source['text'].strip() and not any(n.get('text', '').strip() for n in source.get('additionalNotes', [])):
             continue
         copy = {key: source[key] for key in ['id', 'type', 'origin', 'createdAt', 'digest', 'status',
-                                             'sourceVersion', 'threadId', 'promptedBy', 'audioFile', 'audioType', 'recordedAt'] if key in source}
+                                             'sourceVersion', 'threadId', 'promptedBy', 'audioFile', 'audioType', 'recordedAt', 'provenance'] if key in source}
         copy.update(title=assistance_text(state, source['title']), text=assistance_text(state, source['text']), segments=_segments(
             state, source), contextDigest=hashlib.sha256(json.dumps([source['text'], source.get('segments', [])], ensure_ascii=False).encode()).hexdigest())
+        if source.get('additionalNotes'):
+            copy['additionalNotes'] = [{**{key: deepcopy(note[key]) for key in ('id', 'at', 'provenance') if key in note},
+                                       'text': assistance_text(state, note['text'])}
+                                      for note in source['additionalNotes']]
         result.append(copy)
     return result
 
@@ -135,7 +139,9 @@ def _policy_digest(state):
 
 def _source_digest(source):
     return _digest([source.get("sourceVersion", 1), source.get("title"), source.get("text"),
-                    source.get("segments", []), source.get("versions", [])])
+                    source.get("segments", []), source.get("versions", []),
+                    source.get("additionalNotes", []), source.get("provenance"),
+                    bool(source.get("hidden")), source.get("status") == "dismissed"])
 
 
 def _same_source(snapshot, source):
@@ -215,6 +221,16 @@ class AssistanceEvidence:
 
     def __init__(self, store):
         self.store = store
+
+    def prepare_recall(self):
+        """Snapshot eligible current sources and confirmed knowledge for external recall."""
+        state = self.store.read()
+        visible = {s['id'] for s in state['sources'] if not s.get('hidden') and s.get('status') != 'dismissed'}
+        sources = [s for s in eligible_sources(state) if s['id'] in visible]
+        items = [i for i in eligible_items(state)
+                 if (not i.get('sourceId') or i['sourceId'] in visible)
+                 and not (i['kind'] == 'achievement' and achievement_rejected(state, i))]
+        return self._prepared(state, [], sources, items, {})
 
     def _prepared(self, state, current, sources, items, coverage):
         used = {s["id"] for s in [*current, *sources]}

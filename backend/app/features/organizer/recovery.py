@@ -13,6 +13,7 @@ from backend.app.core.errors import InputError
 from .knowledge import now
 from .reviewed_knowledge import validate_relationships
 from .assistance import KINDS as KNOWLEDGE_KINDS
+from .capture import metadata
 
 LIMIT = 300*1024*1024
 KINDS = (*KNOWLEDGE_KINDS, 'context')
@@ -82,13 +83,18 @@ def _validate_workspace(state):
     def unique_strings(values): return isinstance(values, list) and all(string(v)
                                                                         for v in values) and len(set(values)) == len(values)
 
+    def capture(record):
+        metadata({key: record[key] for key in ('captureKey', 'provenance') if key in record})
+        if 'captureKey' in record and (not string(record.get('captureDigest')) or not re.fullmatch(r'[a-f0-9]{64}', record['captureDigest'])):
+            invalid()
+
     def segments(values): return isinstance(values, list) and all(isinstance(v, dict) and string(v.get('text')) and finite(
         v.get('start')) and v['start'] >= 0 and ('end' not in v or finite(v['end']) and v['end'] >= v['start']) for v in values)
     if not isinstance(state, dict) or state.get('version') != 1 or not all(isinstance(state.get(k), list) for k in ['sources', 'items', 'links', 'threads', 'batches']) or not isinstance(state.get('preferences'), dict) or not isinstance(state['preferences'].get('sections'), list):
         raise InputError('The backup workspace is invalid.')
     if not integer(state.get('revision')) or state['revision'] < 0:
         invalid()
-    for field in ['topics', 'recreations']:
+    for field in ['topics', 'recreations', 'todos']:
         if field in state and not isinstance(state[field], list):
             invalid()
     baseline = state.get('baseline')
@@ -100,7 +106,7 @@ def _validate_workspace(state):
     if not unique_strings(prefs['sections']) or any(v not in canonical_sections for v in prefs['sections']) or not string(prefs.get('title')) or prefs.get('theme') not in ['light', 'dark', 'system'] or prefs.get('width') not in ['wide', 'comfortable'] or prefs.get('density') not in ['comfortable', 'compact'] or prefs.get('sidebar') not in ['shown', 'hidden']:
         invalid()
     collections = [*state['sources'], *state['items'], *state['links'], *state['threads'],
-                   *state['batches'], *state.get('topics', []), *state.get('recreations', [])]
+                   *state['batches'], *state.get('topics', []), *state.get('recreations', []), *state.get('todos', [])]
     ids = []
     for entry in collections:
         if not isinstance(entry, dict) or not string(entry.get('id')) or not re.fullmatch(r'[\w-]+', entry['id'], re.ASCII):
@@ -108,6 +114,12 @@ def _validate_workspace(state):
         ids.append(entry['id'])
     if len(set(ids)) != len(ids):
         raise InputError('The backup contains invalid or repeated identities.')
+    for todo in state.get('todos', []):
+        if not string(todo.get('title')) or not todo['title'].strip() or len(todo['title']) > 300 or not isinstance(todo.get('done'), bool) or not date(todo.get('createdAt')):
+            invalid()
+        if 'completedAt' in todo and (not todo['done'] or not date(todo['completedAt'])):
+            invalid()
+        capture(todo)
     source_by = {s['id']: s for s in state['sources']}
     item_by = {i['id']: i for i in state['items']}
     thread_ids = {t['id'] for t in state['threads']}
@@ -134,6 +146,23 @@ def _validate_workspace(state):
     def source_version(source, version): return integer(version) and version >= 1 and (version == source.get(
         'sourceVersion', 1) or any(v['version'] == version for v in source.get('versions', [])))
     for source in state['sources']:
+        capture(source)
+        if 'additionalNotes' in source:
+            notes = source['additionalNotes']
+            if not isinstance(notes, list):
+                invalid()
+            note_ids = []
+            for note in notes:
+                if not isinstance(note, dict) or not string(note.get('id')) or not re.fullmatch(r'[\w-]+', note['id'], re.ASCII) or not string(note.get('text')) or not note['text'].strip() or len(note['text']) > 20000 or not date(note.get('at')):
+                    invalid()
+                note_ids.append(note['id'])
+                capture(note)
+                if 'updatedAt' in note and not date(note['updatedAt']):
+                    invalid()
+                if 'history' in note and (not isinstance(note['history'], list) or any(not isinstance(entry, dict) or not string(entry.get('text')) or not date(entry.get('at')) for entry in note['history'])):
+                    invalid()
+            if len(set(note_ids)) != len(note_ids):
+                invalid()
         if not all(string(source.get(k)) for k in ['text', 'title', 'digest']) or source.get('type') not in ['journal', 'note'] or source.get('origin') not in ['historical', 'current', 'notion'] or source.get('status') not in ['saved', 'transcribing', 'analyzing', 'ready', 'failed', 'needs-transcript'] or not segments(source.get('segments')) or not date(source.get('createdAt')):
             invalid()
         for key, valid in [('threadId', thread_ids), ('batchId', batch_ids), ('promptedBy', set(source_by))]:
@@ -156,6 +185,7 @@ def _validate_workspace(state):
             if len({v['version'] for v in versions}) != len(versions):
                 invalid()
     for item in state['items']:
+        capture(item)
         if item.get('kind') not in KINDS or not string(item.get('title')) or not item['title'].strip() or not all(string(item.get(k)) for k in ['description', 'quote', 'topic']) or item.get('status') not in ['confirmed', 'suggested', 'dismissed'] or item.get('lane') not in ['Now', 'Next', 'Later'] or not isinstance(item.get('history'), list) or not isinstance(item.get('done'), bool) or not isinstance(item.get('hidden'), bool) or not date(item.get('createdAt')):
             invalid()
         if item.get('sourceId') and (not string(item['sourceId']) or item['sourceId'] not in source_by):
@@ -210,7 +240,7 @@ def _validate_workspace(state):
 async def _restore_backup(store, organizer, backup):
     await organizer.idle()
     current = store.read()
-    if any(current.get(key) for key in ['sources', 'items', 'links', 'threads', 'batches', 'topics', 'recreations']):
+    if any(current.get(key) for key in ['sources', 'items', 'links', 'threads', 'batches', 'topics', 'recreations', 'todos']):
         raise InputError(
             'Restore only into an empty workspace. Your saved workspace has been preserved.', 409)
     if not isinstance(backup, dict) or backup.get('format') != 'project-action-complete-backup' or backup.get('version') != 1 or not isinstance(backup.get('files'), list):

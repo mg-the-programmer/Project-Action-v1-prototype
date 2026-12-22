@@ -3,6 +3,7 @@
 import { call } from "@/shared/lib/organizer-client";
 import { labels, audio } from "@/shared/workspace/presentation";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
+import { CaptureOrigin } from "@/shared/components/CaptureOrigin";
 
 export function ReviewView() {
   const { act, busy, empty, filter, go, heading, manual, proposals, selected, setFilter, setModal, setSelected, sourceButton, sourceById, state } = useWorkspaceContext();
@@ -56,6 +57,7 @@ export function ReviewView() {
             "learning",
             "question",
             "example",
+            "belief",
             "task",
             "context",
           ].map((k) => (
@@ -77,6 +79,7 @@ export function ReviewView() {
                 {!!i.topicIds?.length && <p>Existing topics: {i.topicIds.map(id=>state!.topics?.find(topic=>topic.id===id)?.title).filter(Boolean).join(" · ")}</p>}
                 {!!i.proposedTopics?.length && <p>Proposed new topics: {i.proposedTopics.map(topic=>topic.title).join(" · ")} — review before saving.</p>}
                 <p>{i.description}</p>
+                <CaptureOrigin provenance={i.provenance} />
                 <blockquote>{i.quote}</blockquote>
                 {sourceButton(i.sourceId)}
                 {sourceById(i.sourceId)?.audioFile && (

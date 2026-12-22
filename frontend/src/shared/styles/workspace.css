@@ -1,4 +1,5 @@
 .oa-root {
+  --workspace-header-height: 57px;
   --paper: #fbfaf8;
   --panel: #fff;
   --ink: #2c302d;
@@ -187,11 +188,14 @@
   color: #94722d;
 }
 .oa-topbar {
-  height: 57px;
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  height: var(--workspace-header-height);
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 14px;
   padding: 0 25px;
   background: var(--paper);
 }
@@ -210,28 +214,51 @@
   font-weight: 500;
 }
 .oa-root .oa-menu-button {
-  display: none;
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  flex-shrink: 0;
+  color: var(--soft);
+  background: transparent;
 }
-.oa-root .oa-menu-button[data-sidebar="hidden"] { display: inline-flex; }
+.oa-topbar > .oa-muted { margin-left: auto; }
 .oa-app {
   display: grid;
   grid-template-columns: 205px minmax(0, 1fr);
-  min-height: calc(100vh - 57px);
+  min-height: calc(100vh - var(--workspace-header-height));
+  min-height: calc(100dvh - var(--workspace-header-height));
 }
 .oa-sidebar {
   background: var(--wash);
   border-right: 1px solid var(--line);
   padding: 22px 11px;
   position: sticky;
-  top: 0;
+  top: var(--workspace-header-height);
   align-self: start;
-  height: calc(100vh - 57px);
+  height: calc(100vh - var(--workspace-header-height));
+  height: calc(100dvh - var(--workspace-header-height));
   display: flex;
   flex-direction: column;
 }
 .oa-sidebar nav {
-  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
 }
+.oa-sidebar nav:hover,
+.oa-sidebar nav:focus-within { scrollbar-color: color-mix(in srgb, var(--soft) 45%, transparent) transparent; }
+.oa-sidebar nav::-webkit-scrollbar { width: 5px; background: transparent; }
+.oa-sidebar nav::-webkit-scrollbar-track { background: transparent; }
+.oa-sidebar nav::-webkit-scrollbar-thumb { background: transparent; border-radius: 5px; }
+.oa-sidebar nav:hover::-webkit-scrollbar-thumb,
+.oa-sidebar nav:focus-within::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--soft) 45%, transparent); }
+.oa-sidebar nav::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 .oa-sidebar a {
   display: flex;
   align-items: center;
@@ -257,6 +284,7 @@
   background: var(--line);
 }
 .oa-sidebar > p {
+  flex-shrink: 0;
   font-size: 10px;
   padding: 20px 10px 5px;
   margin-top: auto;
@@ -287,13 +315,8 @@
 .oa-root .oa-primary { color: var(--paper); }
 .oa-root .oa-primary:hover { background: var(--accent); filter: brightness(.9); }
 .oa-sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
-.oa-sidebar-hidden .oa-sidebar {
-  position: fixed; top: 57px; left: 0; bottom: 0; width: 220px; z-index: 50;
-  transform: translateX(-100%);
-}
-.oa-sidebar-hidden .oa-sidebar.open { transform: translateX(0); }
+@media (min-width: 761px) { .oa-sidebar-hidden .oa-sidebar { display: none; } }
 .oa-root .oa-nav-dismiss { display: none; }
-.oa-sidebar-hidden .oa-nav-dismiss { display: block; position: fixed; inset: 57px 0 0; background: #18251d55; border: 0; border-radius: 0; z-index: 49; }
 .oa-section-choice { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); gap: 12px; }
 .oa-section-choice > div { display: flex; gap: 5px; }
 .oa-section-choice .oa-check { margin: 12px 0; }
@@ -320,6 +343,21 @@
 .oa-home .oa-work-card p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin: 4px 0 0; }
 .oa-home .oa-home-context { margin: 12px 0 0; padding-top: 10px; }
 .oa-home-task-list { margin: 12px 0; }
+.oa-root .oa-todos { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 22px; margin-bottom: 22px; }
+.oa-todos .oa-section-heading { align-items: start; }
+.oa-todo-count { color: var(--soft); font-size: 12px; white-space: nowrap; }
+.oa-todo-add { display: flex; gap: 10px; }
+.oa-root .oa-todo-add input { flex: 1; min-width: 0; margin: 0; }
+.oa-todo-add button { flex-shrink: 0; }
+.oa-todo-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.oa-todo-list li + li { border-top: 1px solid var(--line); }
+.oa-root .oa-todo-row { display: flex; flex-direction: row; gap: 12px; align-items: start; margin: 0; padding: 13px 0; cursor: pointer; font-size: 14px; line-height: 1.6; color: var(--ink); }
+.oa-root .oa-todo-row input { width: 17px; height: 17px; margin: 3px 0 0; flex-shrink: 0; accent-color: var(--accent); }
+.oa-todo-row span { overflow-wrap: anywhere; min-width: 0; }
+.oa-todo-row.is-complete span { text-decoration: line-through; color: var(--soft); }
+.oa-root .oa-todo-empty { font-size: 13px; color: var(--soft); margin: 16px 0 0; }
+.oa-todo-completed { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 12px; }
+.oa-todo-completed .oa-todo-list { margin-top: 6px; }
 .oa-density-compact .oa-record { padding: 12px 0; }
 .oa-density-compact .oa-source-row { padding: 10px 0; }
 .oa-density-compact .oa-task { padding: 8px 0; }
@@ -958,11 +996,13 @@
   }
 }
 @media (max-width: 760px) {
-  .oa-root .oa-nav-dismiss { display: block; position: fixed; inset: 57px 0 0; background: #18251d55; border: 0; border-radius: 0; z-index: 49; }
+  .oa-root .oa-nav-dismiss { display: block; position: fixed; inset: var(--workspace-header-height) 0 0; background: #18251d55; border: 0; border-radius: 0; z-index: 79; }
   .oa-home .oa-heading-actions { flex-wrap: wrap; }
   .oa-home-start { align-items: start; flex-direction: column; gap: 4px; }
   .oa-root .oa-menu-button {
     display: inline-flex;
+    width: 40px;
+    height: 40px;
   }
   .oa-topbar {
     padding: 0 16px;
@@ -978,16 +1018,19 @@
   .oa-sidebar {
     position: fixed;
     left: 0;
-    top: 57px;
+    top: var(--workspace-header-height);
     bottom: 0;
-    height: calc(100vh - 57px);
+    height: calc(100vh - var(--workspace-header-height));
+    height: calc(100dvh - var(--workspace-header-height));
     width: 220px;
-    z-index: 50;
+    z-index: 80;
     transform: translateX(-100%);
+    visibility: hidden;
     box-shadow: 10px 0 35px #293a1e18;
   }
   .oa-sidebar.open {
     transform: translateX(0);
+    visibility: visible;
   }
   .oa-main {
     padding: 25px 19px 55px;

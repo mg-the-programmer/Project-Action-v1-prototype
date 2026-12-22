@@ -41,6 +41,49 @@ def make_app(path, **options):
 def run(journey): asyncio.run(journey())
 
 
+def test_http_bulk_retranscription_preserves_audio_and_versioned_links(tmp_path):
+    async def journey():
+        app = make_app(tmp_path)
+        organizer = app.state.organizer
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1:8000') as client:
+            first = await client.post('/api/upload', files={'files': ('one.mp3', b'one', 'audio/mpeg')}, data={'mode': 'historical'})
+            second = await client.post('/api/upload', files={'files': ('two.mp3', b'two', 'audio/mpeg')}, data={'mode': 'historical'})
+            await organizer.idle()
+            ids = [r.json()['sources'][0]['id'] for r in (first, second)]
+            app.state.store.update(lambda state: state['links'].append({'id': 'retained-link', 'from': ids[0], 'to': ids[1], 'fromQuote': 'The orchard', 'toQuote': 'The orchard', 'status': 'confirmed'}))
+            calls = []
+            async def transcribe(file, name=None):
+                calls.append(file.data)
+                return {'text': 'Fresh Scribe transcript.', 'segments': [{'text': 'Fresh Scribe transcript.', 'start': 0, 'end': 4}]}
+            app.state.application.providers.transcribe = transcribe
+            queued = await client.post('/api/journals/retranscribe', json={})
+            assert queued.status_code == 200 and queued.json()['queued'] == 2
+            await organizer.idle()
+            assert calls == [b'one', b'two']
+            state = app.state.store.read()
+            link = next(l for l in state['links'] if l['id'] == 'retained-link')
+            assert link['status'] == 'confirmed' and link['fromVersion'] == link['toVersion'] == 1
+            for id in ids:
+                source = (await client.get('/api/sources/'+id)).json()
+                assert source['text'] == 'Fresh Scribe transcript.' and source['sourceVersion'] == 2
+                assert source['versions'][0]['text'] == 'The orchard matters to me.'
+        await app.state.application.close()
+    run(journey)
+
+
+def test_bulk_retranscription_without_key_does_not_queue_or_change_journals(tmp_path):
+    async def journey():
+        app = make_app(tmp_path)
+        app.state.application.providers.transcriptionConfigured = False
+        before = app.state.store.read()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1:8000') as client:
+            response = await client.post('/api/journals/retranscribe', json={})
+            assert response.status_code == 503
+            assert app.state.store.read() == before
+        await app.state.application.close()
+    run(journey)
+
+
 def test_native_routes_whisper_audio_ranges_and_backup_restore(tmp_path):
     async def journey():
         app = make_app(tmp_path/'first')
