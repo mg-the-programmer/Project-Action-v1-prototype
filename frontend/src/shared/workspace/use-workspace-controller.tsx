@@ -212,15 +212,14 @@ export function useWorkspaceController() {
       );
     }
   }
-  async function capture(e: FormEvent<HTMLFormElement>, mode: string) {
+  async function capture(e: FormEvent<HTMLFormElement>, mode: string, threadId = captureThread) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     form.set("mode", mode);
     if (mode === "current" && promptedBy) form.set("promptedBy", promptedBy);
     form.delete("files");
-    const files = (
-      e.currentTarget.elements.namedItem("files") as HTMLInputElement
-    ).files;
+    const input = e.currentTarget.elements.namedItem("files");
+    const files = input instanceof HTMLInputElement ? input.files : null;
     for (const file of files || []) form.append("files", file);
     if (recorded && mode === "current") form.append("files", recorded);
     const chosenFiles = form.getAll("files") as File[];
@@ -243,7 +242,7 @@ export function useWorkspaceController() {
     }
     const ok = await act(async () => {
       if (mode === "current") {
-        let thread = captureThread;
+        let thread = threadId;
         if (!thread) {
           const created = await call<Thread>("threads", "POST", {
             title: String(form.get("title") || "New reflection"),

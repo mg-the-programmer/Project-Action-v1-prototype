@@ -19,7 +19,7 @@ def _route_shape(path):
         return '/api/'+path
     if re.fullmatch(r'sources/[\w-]+/notes(?:/[\w-]+)?', path, re.ASCII):
         return '/api/sources/:id/notes' + ('/:id' if len(path.split('/')) == 4 else '')
-    for pattern, replacement in [(r'sources/[\w-]+(?:/(?:retry|audio|original|transcript))?', None), (r'threads/[\w-]+/(?:finish|reopen)', None), (r'moments/[\w-]+/recreate', None), (r'recreations/[\w-]+/image', None), (r'(?:topics|items|links|todos)/[\w-]+', None)]:
+    for pattern, replacement in [(r'sources/[\w-]+(?:/(?:retry|audio|original|transcript|today-plan))?', None), (r'threads/[\w-]+/(?:finish|reopen)', None), (r'moments/[\w-]+/recreate', None), (r'recreations/[\w-]+/image', None), (r'(?:topics|items|links|todos)/[\w-]+', None)]:
         if re.fullmatch(pattern, path, re.ASCII):
             parts = path.split('/')
             parts[1] = ':id'

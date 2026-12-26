@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Request
 from backend.app.core.http import OrganizerRoute, json_response, object_body
 from ..dependencies import WorkspaceApplication
+from ..today import today_plan
 
 router = APIRouter(route_class=OrganizerRoute)
 
@@ -19,6 +20,11 @@ async def context(request: Request, application: WorkspaceApplication):
 @router.post('/ask', tags=['Memory'])
 async def ask(request: Request, application: WorkspaceApplication):
     return json_response(await application.memory.ask((await object_body(request)).get('question')))
+
+@router.post('/sources/{source_id}/today-plan', tags=['Memory'])
+async def plan_today(source_id: str, application: WorkspaceApplication):
+    return json_response(await today_plan(application.memory, source_id))
+
 
 @router.post('/moments/{moment_id}/recreate', tags=['Memory'], status_code=202)
 async def recreate(moment_id: str, request: Request, application: WorkspaceApplication):

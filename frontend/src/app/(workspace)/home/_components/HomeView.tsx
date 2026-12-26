@@ -2,6 +2,7 @@
 
 import { call } from "@/shared/lib/organizer-client";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
+import { HomeToday } from "./HomeToday";
 import { HomeTodos } from "./HomeTodos";
 import styles from "./home.module.css";
 
@@ -17,12 +18,10 @@ export function HomeView() {
   return (
     <div className={`oa-home ${styles.home}`}>
       <header className={styles.header}>
-        <div>
-          <h1>Focus</h1>
-          <p className="oa-muted">What’s on your mind today?</p>
-        </div>
-        <button className="oa-primary" onClick={() => go("NewJournal")}>Record a journal</button>
+        <h1>Focus</h1>
       </header>
+
+      <HomeToday />
 
       <div className={styles.columns}>
         <div className={styles.work}>

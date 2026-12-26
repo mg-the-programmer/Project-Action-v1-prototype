@@ -11,7 +11,7 @@ export function safeApiRoute(path: string): string {
   const route = path.split(/[?#]/, 1)[0];
   if (singleRoutes.has(route)) return "/api/" + route;
   if (/^sources\/[^/]+\/notes(?:\/[^/]+)?$/.test(route)) return "/api/sources/:id/notes" + (route.split("/").length === 4 ? "/:id" : "");
-  if (/^(sources\/[^/]+(?:\/(?:retry|audio|original|transcript))?|threads\/[^/]+\/(?:finish|reopen)|moments\/[^/]+\/recreate|recreations\/[^/]+\/image|(?:topics|items|links|todos)\/[^/]+)$/.test(route)) {
+  if (/^(sources\/[^/]+(?:\/(?:retry|audio|original|transcript|today-plan))?|threads\/[^/]+\/(?:finish|reopen)|moments\/[^/]+\/recreate|recreations\/[^/]+\/image|(?:topics|items|links|todos)\/[^/]+)$/.test(route)) {
     const parts = route.split("/");
     parts[1] = ":id";
     return "/api/" + parts.join("/");

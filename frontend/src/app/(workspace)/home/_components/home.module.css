@@ -79,3 +79,39 @@
     grid-template-columns: 1fr;
   }
 }
+
+.home > section {
+  margin-bottom: 20px;
+}
+
+.results {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.results h3 {
+  margin: 0 0 8px;
+}
+
+.moment {
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.moment blockquote {
+  margin: 6px 0;
+}
+
+.moment audio {
+  max-width: 100%;
+}
+
+.suggestion {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 6px;
+}
