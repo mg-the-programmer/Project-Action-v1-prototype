@@ -65,15 +65,17 @@ The selected-read API has substituted-transport integration coverage. A configur
 
 No new credentials are exposed to the browser. Audio and selected journal context are sent to the configured providers when analysis is requested. Processing failures keep the source and provide retry/manual options. Jobs interrupted by a restart are marked for retry rather than silently discarded.
 
-The existing retrieval and analytics endpoints run in the same FastAPI process on port 8000 for **Insights**. Next.js on port 3000 forwards both organizer and Insights requests. A missing Supabase connection does not disable local journal organization. Port 3011 is retired; see [runtime architecture](runtime-architecture.md).
+The existing retrieval and analytics endpoints run in the same FastAPI process on port 8000 for **Insights**. Next.js on port 3000 forwards both organizer and Insights requests. A workspace started in explicit local mode can be used without a Supabase connection. See [runtime architecture](runtime-architecture.md).
 
 ## Storage and backup
 
-The local application owns `.local/organizer/workspace.sqlite`, `audio/`, `originals/` and `images/`. Each installation has its own working copy. See ADR 0006 for the storage decision.
+With the Supabase configuration present, the backend opens the live cloud workspace at startup. It uses the newest complete backup only to seed the workspace the first time. Later starts load the live state, including changes made after the last backup. Workspace data is held in memory while in use. Saved records and encrypted original audio, documents, and images are persisted in Supabase.
+
+For a separate legacy local workspace, set `ACTION_WORKSPACE_STORAGE=local`. Its working copy lives in `.local/organizer/`. See ADR 0006 for the original local storage decision.
 
 Settings offers a complete backup containing a logical database snapshot plus original documents, recordings and saved recreation images with integrity digests. The restore control accepts that format only into an empty workspace, validates files and relationships, and preserves an occupied workspace. Metadata export is labeled separately and cannot restore recordings.
 
-Browser backups support up to 300 MB of original files. For a larger library, stop the application and copy the entire `.local/organizer/` directory, including any SQLite sidecar files, to a private backup location. Restore that complete directory only while the application is stopped, retaining a copy of the previous directory. Backups contain private journal content; store them accordingly.
+Browser backups support up to 300 MB of original files. For larger cloud libraries, use **Settings → Supabase backups**. For a larger local library, stop the application and copy the entire `.local/organizer/` directory, including any SQLite sidecar files, to a private backup location. Restore that directory while the application is stopped and retain a copy of the previous directory.
 
 ### Supabase backup and restore
 
@@ -88,12 +90,12 @@ Browser backups support up to 300 MB of original files. For a larger library, st
    ACTION_BACKUP_AUTOMATIC=true
    ```
 
-3. Restart the backend after installing the current backend dependencies. Open **Settings → Supabase backups** to see the latest successful upload or run **Back up now**. When automatic backups are enabled, the backend checks at startup and every 15 minutes while running. After the first backup, it makes a new snapshot once a day if the workspace changed. Failed uploads are retried and a snapshot appears in the list only after every encrypted part has uploaded.
-4. Follow the [Mac restore commands](../README.md#restore-a-supabase-backup-on-a-mac) to apply the patch, install the private configuration, and restore the latest snapshot. In **Settings → Supabase backups → Find cloud backups**, you can choose a specific snapshot to restore into an empty workspace.
+3. For a new Supabase project, apply the [live workspace migration](../backend/supabase/migrations/20261226000000_add_action_live_workspace.sql). When migrating an existing local workspace into an empty cloud project, start the source backend with `ACTION_WORKSPACE_STORAGE=local` and use **Settings → Supabase backups → Back up now**. Restart in Supabase mode after the complete snapshot appears. With automatic backups enabled, the backend checks at startup and every 15 minutes while running. It creates a daily snapshot if the workspace changed. A snapshot appears once every encrypted part has uploaded.
+4. Follow [Open your Supabase workspace on a Mac](../README.md#open-your-supabase-workspace-on-a-mac). Each subsequent start opens the live workspace automatically. **Settings → Supabase backups → Find cloud backups** is available when you need to inspect recovery snapshots.
 
 Cloud snapshots include the workspace and its original files, including recordings and images. Each uploaded object is at most about 5 MiB, so the cloud format can accommodate a workspace larger than the single-file limit and the browser export limit, subject to available Supabase Storage quota. Snapshots are retained in the bucket. Track available capacity under Storage and keep the encryption key separately. Each restored workspace is a point-in-time copy.
 
-To run backups from Windows Task Scheduler or another operating-system scheduler, set `ACTION_BACKUP_AUTOMATIC=external` on the source computer. Run `python -m backend.tools.cloud_backup` from the project root using the project's virtual environment. The command opens the workspace read-only and uploads a snapshot when a changed workspace is due for its daily backup. The Mac restore path stays the same.
+In local mode, you can run backups from Windows Task Scheduler or another operating-system scheduler with `ACTION_BACKUP_AUTOMATIC=external`. Run `python -m backend.tools.cloud_backup` from the project root using the project's virtual environment. In cloud mode the running backend handles backups directly from Supabase when automatic backups are enabled.
 
 ## Scope and verification
 

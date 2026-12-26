@@ -4,13 +4,13 @@
 
 Next.js lives in `frontend/`, grouped page by page under `src/app/(workspace)/`. FastAPI domain code lives in `backend/app/`, backend commands in `backend/scripts/`, and the launcher for both applications in `backend/tools/`. See [project structure and adding features](docs/project-structure.md) for the folder map, development workflow and deployment scope.
 
-The root contains the two applications, shared documentation and saved data. Frontend owns JavaScript dependencies; backend owns Python dependencies. Application commands live in `frontend/package.json`; datasets and the Python environment live in `backend/`. Previous backend code is preserved in `backend/archive/`; previous dashboard builds and visual prototypes are in `frontend/archive/` and `frontend/prototypes/`.
+The root contains the two applications and shared documentation. Frontend owns JavaScript dependencies and backend owns Python dependencies. Application commands live in `frontend/package.json`. Datasets and the Python environment live in `backend/`. Previous backend code is in `backend/archive/`, and earlier dashboard builds and prototypes are under `frontend/`.
 
 ## Connected local application
 
-The dashboard is a Next.js project on **port 3000**. One native FastAPI project on **port 8000** owns journals, Whisper processing, saved knowledge, and Insights. Port 3011 is retired.
+The dashboard is a Next.js project on **port 3000**. FastAPI on **port 8000** handles journals, transcription, saved knowledge, and Insights.
 
-From the project folder, install dependencies once and start the application:
+For normal startup, configure the [Supabase workspace](docs/connected-organizer.md#supabase-backup-and-restore) first. From the project folder on Windows, install dependencies and start the application.
 
 ```powershell
 python -m pip install -e "./backend[dev]"
@@ -42,89 +42,48 @@ The connected flow is:
 
 Analysis uses the existing `.env` chat configuration. Keys stay on the server. Recordings remain saved if automatic transcription fails; a transcript can be added manually. The application also supports manual organization when analysis is unavailable.
 
-Data lives in **`.local/organizer/`**, excluded from Git. **Settings → Complete workspace backup** downloads a local backup including original recordings and uploaded documents. For a large library, stop the application and copy the entire directory. **Export metadata only** is an inspection export. For automatic encrypted backups and Mac restores, see [Supabase backup and restore](docs/connected-organizer.md#supabase-backup-and-restore).
+With Supabase configured, the backend opens and saves your workspace in the cloud. Local-mode workspaces live in **`.local/organizer/`**, excluded from Git. **Settings → Complete workspace backup** can download a backup with original recordings and uploaded documents. **Export metadata only** is an inspection export. See [Supabase backup and restore](docs/connected-organizer.md#supabase-backup-and-restore).
 
 See [connected application notes](docs/connected-organizer.md) for configuration, verification and remaining integrations. The older knowledge-base pipeline and Insights setup are documented below.
 
-## Restore a Supabase backup on a Mac
+## Open your Supabase workspace on a Mac
 
-These steps use Python 3.11 or newer and Bun. From Windows, transfer `project-action-supabase-backup.patch` and `.local/action-cloud-backup.env` to the Mac's `~/Downloads/` folder. Transfer the `.env` file privately. It contains the Supabase server key and the encryption key that unlocks the existing backups.
+Use Python 3.11 or newer and Bun. Update the Mac checkout to the cloud-enabled code and privately copy `.local/action-cloud-backup.env` from the existing installation to the same path on the Mac. The file contains the Supabase server key and the encryption key needed to open the shared workspace. Keep it out of Git.
 
-### Apply the patch and install dependencies
-
-Run these commands from the **Project Action repository root** on the Mac. If your checkout already includes the cloud-backup change, start with the dependency commands.
+Run this once from the repository root to install dependencies and restrict access to the configuration file.
 
 ```sh
-git apply --check "$HOME/Downloads/project-action-supabase-backup.patch" && \
-  git apply "$HOME/Downloads/project-action-supabase-backup.patch"
-
 test -x backend/.venv/bin/python || python3 -m venv backend/.venv
 backend/.venv/bin/python -m pip install -e ./backend
 bun install --cwd frontend --frozen-lockfile
+chmod 600 .local/action-cloud-backup.env
 ```
 
-### Install the private backup configuration
-
-The commands reuse the Windows keys, set the Mac to restore on demand, and refuse to overwrite an existing Mac backup configuration. If the file already exists, check locally that it uses the same bucket and encryption key and set `ACTION_BACKUP_AUTOMATIC=false` before starting the app.
-
-```sh
-(
-  set -euC
-  mkdir -p .local
-  test -r "$HOME/Downloads/action-cloud-backup.env"
-  umask 077
-  sed 's/^ACTION_BACKUP_AUTOMATIC=.*/ACTION_BACKUP_AUTOMATIC=false/' \
-    "$HOME/Downloads/action-cloud-backup.env" > .local/action-cloud-backup.env
-  grep -qx 'ACTION_BACKUP_AUTOMATIC=false' .local/action-cloud-backup.env
-)
-```
-
-### Start the app and restore the latest snapshot
-
-Stop the old Mac backend and frontend if they are running. From the repository root, start the backend in one terminal and leave it running.
+Stop the previous backend if it is running, then start the updated backend from the repository root.
 
 ```sh
 backend/.venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-This uses the current Mac workspace. Restore requires an empty workspace. If you already saved data on the Mac, start the backend with `ORGANIZER_DIRECTORY=.local/organizer-from-supabase` before the command above to use a separate folder. Use the same setting each time you start that restored workspace.
+The first backend to connect to an uninitialized cloud workspace imports the latest complete Supabase snapshot. Later starts open the live workspace automatically, including edits made since the last backup. The backend writes changes directly to Supabase and keeps workspace data in memory while running. Startup reports an error if it cannot open the cloud workspace.
 
-In another terminal at the repository root, run this to restore the newest complete Supabase snapshot.
+Start the frontend in a second terminal with `bun run --cwd frontend app:frontend`. Open [Journals & notes](http://127.0.0.1:3000/journals), check a recent entry, and play an original recording.
 
-```sh
-backend/.venv/bin/python - <<'PY'
-import json
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+### Check which workspace the backend is using
 
-api = "http://127.0.0.1:8000/api/cloud-backup"
-try:
-    with urlopen(f"{api}/snapshots", timeout=60) as response:
-        backups = json.load(response)
-    if not backups:
-        raise SystemExit("No complete Supabase backups were found.")
-    latest = max(backups, key=lambda backup: backup["createdAt"])
-    request = Request(
-        f"{api}/restore",
-        data=json.dumps({"id": latest["id"]}).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urlopen(request, timeout=900) as response:
-        result = json.load(response)
-    print(f"Restored {result['sources']} sources and {result['originals']} original files.")
-except HTTPError as error:
-    raise SystemExit(json.load(error).get("detail", str(error))) from None
-PY
-```
-
-In the second terminal, start the frontend.
+The app header shows **Saved in Supabase** when the running backend is connected to the live cloud workspace. You can also query the backend from a Mac terminal.
 
 ```sh
-bun run --cwd frontend app:frontend
+curl -fsS http://127.0.0.1:8000/api/workspace |
+  python3 -c 'import json, sys; w = json.load(sys.stdin); print(w["configuration"]["storage"]); print(len(w["sources"]), "sources,", len(w["items"]), "organized items")'
 ```
 
-Open [Project Action](http://127.0.0.1:3000/journals), check a recent journal, and play an original recording. To choose a different snapshot, use **Settings → Supabase backups → Find cloud backups** in an empty workspace. When the Mac becomes your primary installation, set `ACTION_BACKUP_AUTOMATIC=true` in `.local/action-cloud-backup.env` and restart its backend to enable daily backups there while it runs.
+- `supabase` means the backend reads and saves the workspace in Supabase.
+- `this-computer` means the backend uses a local SQLite workspace. Restart a backend that was already running before the cloud update and check the value again.
+
+In the Supabase dashboard, the encrypted live workspace is in `public.action_live_workspace`. Its encrypted originals are under `live-originals/` in the configured private Storage bucket. The old `.local/organizer/` folder can still exist after migration. The app header and API report the storage used by the process that is running now.
+
+Supabase is the default. Set `ACTION_WORKSPACE_STORAGE=local` to open a separate legacy local workspace. To provision a different Supabase project, apply the [live workspace migration](backend/supabase/migrations/20261226000000_add_action_live_workspace.sql) and provide a complete initial backup in the configured private bucket. Set `ACTION_BACKUP_AUTOMATIC=true` to enable periodic recovery snapshots alongside live saves.
 
 ## Local setup
 

@@ -9,6 +9,7 @@ type BackupPreview = { format: string; version: number; createdAt: string; works
 
 export function WorkspaceBackup({ state }: { state: AppState }) {
   const { mutate } = useWorkspaceContext();
+  const cloud = state.configuration.storage === "supabase";
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
   const [backup, setBackup] = useState<BackupPreview | null>(null);
   const occupied = !!(state.sources.length || state.items.length || state.links.length || state.threads.length || state.batches.length || state.topics?.length || state.recreations?.length || state.todos?.length);
@@ -54,7 +55,7 @@ export function WorkspaceBackup({ state }: { state: AppState }) {
     <h2>Complete workspace backup</h2>
     <p>Download your saved organization, preferences, original recordings, documents and recreation images together. This backup contains your personal material.</p>
     <button disabled={busy} onClick={() => void download()}>{busy ? "Working…" : "Download complete backup"}</button>
-    <details><summary>What is included and how to restore</summary><p>The JSON file includes a database snapshot and the original files with integrity checks. Restore into an empty workspace on this computer or another local installation. Keep your current workspace and its private data folder safe before choosing a different workspace. A failed integrity check preserves the active workspace.</p><p>For a library beyond the browser backup limit, stop the app and copy the complete .local/organizer folder, including the database and all original-file folders. Restore that folder while the app is stopped.</p></details>
+    <details><summary>What is included and how to restore</summary><p>The JSON file includes a workspace snapshot and the original files with integrity checks. Restore into an empty workspace. A failed integrity check preserves the active workspace.</p>{cloud ? <p>Use Supabase backups for libraries beyond the browser download limit.</p> : <p>For a library beyond the browser backup limit, stop the app and copy the complete .local/organizer folder, including the database and all original-file folders. Restore that folder while the app is stopped.</p>}</details>
     <h3>Restore a complete backup</h3>
     <p>{occupied ? "This workspace already contains saved thoughts or sources. Restore is available only in an empty workspace, so your current material stays safe." : "Choose a complete backup, inspect its counts, then restore its saved organization and originals."}</p>
     <form onSubmit={restore}>

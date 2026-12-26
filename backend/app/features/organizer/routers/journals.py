@@ -1,6 +1,8 @@
 """Journal intake, original playback and reflection HTTP adapters."""
+from contextlib import asynccontextmanager
 from fastapi.responses import Response
 from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
 from ..service import InputError, Upload
 from ..files import original_file
 from fastapi import APIRouter, Request
@@ -9,6 +11,39 @@ from ..dependencies import WorkspaceApplication
 
 router = APIRouter(route_class=OrganizerRoute)
 
+UPLOAD_LIMIT = 50 * 1024 * 1024
+MULTIPART_LIMIT = UPLOAD_LIMIT + 1024 * 1024
+
+
+class MemoryMultipartParser(MultiPartParser):
+    spool_max_size = MULTIPART_LIMIT
+
+
+@asynccontextmanager
+async def journal_form(request, cloud):
+    if not cloud or not request.headers.get('content-type', '').lower().startswith('multipart/form-data'):
+        async with request.form(max_files=30, max_fields=12, max_part_size=UPLOAD_LIMIT) as form:
+            yield form
+        return
+
+    async def limited_stream():
+        received = 0
+        async for chunk in request.stream():
+            received += len(chunk)
+            if received > MULTIPART_LIMIT:
+                raise MultiPartException('Import up to 50 MB in total at a time.')
+            yield chunk
+
+    parser = MemoryMultipartParser(request.headers, limited_stream(), max_files=30, max_fields=12, max_part_size=UPLOAD_LIMIT)
+    try:
+        form = await parser.parse()
+    except MultiPartException as error:
+        raise InputError(error.message, 413 if error.message.startswith('Import up to') else 400) from error
+    try:
+        yield form
+    finally:
+        await form.close()
+
 
 @router.post('/threads', tags=['Reflections'], status_code=201)
 async def create_thread(request: Request, application: WorkspaceApplication):
@@ -16,14 +51,14 @@ async def create_thread(request: Request, application: WorkspaceApplication):
 
 @router.post('/upload', tags=['Journals'], status_code=201)
 async def upload(request: Request, application: WorkspaceApplication):
-    async with request.form(max_files=30, max_fields=12, max_part_size=50*1024*1024) as form:
+    async with journal_form(request, application.store.cloud) as form:
         files, total = [], 0
         for file in form.getlist('files'):
             if not isinstance(file, UploadFile):
                 continue
-            data = await file.read(50*1024*1024+1)
+            data = await file.read(UPLOAD_LIMIT+1)
             total += len(data)
-            if total > 50*1024*1024:
+            if total > UPLOAD_LIMIT:
                 raise InputError('Import up to 50 MB in total at a time.', 413)
             files.append(Upload(file.filename or '', file.content_type or 'application/octet-stream', data))
         result = await application.organizer.upload(files, str(form.get('mode') or 'historical'), str(form.get('threadId') or '') or None, str(form.get('title') or ''), str(form.get('text') or ''), str(form.get('promptedBy') or '') or None)

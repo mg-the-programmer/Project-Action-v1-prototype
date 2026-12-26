@@ -100,7 +100,7 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
         <button className="oa-brand" onClick={() => go("Home")}>
           P <span>Project Action</span>
         </button>
-        <span className="oa-muted">Saved on this computer</span>
+        <span className="oa-muted">{state.configuration.storage === "supabase" ? "Saved in Supabase" : "Saved on this computer"}</span>
       </header>
       <div className={`oa-app ${state.preferences.sidebar === "hidden" ? "oa-sidebar-hidden" : ""}`}>
         {compactNavigation && menu && <button className="oa-nav-dismiss" aria-label="Close sidebar" onClick={() => setMenu(false)} />}

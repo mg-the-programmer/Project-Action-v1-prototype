@@ -6,12 +6,13 @@ import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
 
 export function SettingsView() {
   const { go, heading, setCustomization, state } = useWorkspaceContext();
+  const cloud = state?.configuration.storage === "supabase";
 
     return (
       <>
         {heading(
-          "Your workspace, on this computer.",
-          "Originals and decisions survive a restart. External services are configured separately.",
+          cloud ? "Your workspace in Supabase" : "Your workspace, on this computer.",
+          cloud ? "Changes and original files are saved to Supabase." : "Originals and decisions survive a restart. External services are configured separately.",
         )}
         <div className="oa-settings">
           <div><h2>Workspace appearance</h2><p>Choose Home sections, title, theme, width, density and sidebar.</p><button onClick={() => setCustomization({ ...state!.preferences })}>Customize workspace</button></div>

@@ -39,7 +39,7 @@ class Application:
 def build_application(directory=None, providers=None, options=None):
     providers = providers or ConfiguredProviders()
     options = options or {}
-    store = Store(directory or ROOT/'.local'/'organizer')
+    store = options.get('store') or Store(directory or ROOT/'.local'/'organizer')
     organizer = Organizer(store, providers)
     images = Images(store, organizer, options.get('images') or ConfiguredImages())
     notion = NotionSync(store, organizer, options.get('notion') or ConfiguredNotion())

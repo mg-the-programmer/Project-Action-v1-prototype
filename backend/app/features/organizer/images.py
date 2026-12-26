@@ -2,10 +2,9 @@
 import base64
 import asyncio
 import os
-from pathlib import Path
 from uuid import uuid4
 import httpx
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from .knowledge import now
 
 
@@ -67,7 +66,7 @@ class Images:
                     raise ValueError('Unsupported image')
                 filename = recreation['id'] + {'image/png': '.png',
                                                'image/jpeg': '.jpg', 'image/webp': '.webp'}[mime]
-                (Path(self.store.directory)/'images'/filename).write_bytes(data)
+                self.store.originals.write('images/'+filename, data)
                 self.store.update(lambda s: next(r for r in s['recreations'] if r['id'] == recreation['id']).update(
                     status='ready', file=filename, mimeType=mime))
             except Exception:
@@ -81,6 +80,10 @@ class Images:
         record = next((r for r in self.store.read().get('recreations', [])
                       if r['id'] == recreation_id and r['status'] == 'ready'), None)
         name = record.get('file') if record else None
-        if not isinstance(name, str) or '/' in name or '\\' in name or not (Path(self.store.directory)/'images'/name).is_file():
+        if not isinstance(name, str) or '/' in name or '\\' in name or not self.store.originals.exists('images/'+name):
             raise InputError('Recreation image not found.', 404)
-        return FileResponse(Path(self.store.directory)/'images'/name, media_type=record.get('mimeType', 'image/png'), headers={'Cache-Control': 'private, no-store'})
+        media_type = record.get('mimeType', 'image/png')
+        headers = {'Cache-Control': 'private, no-store'}
+        if not self.store.cloud:
+            return FileResponse(self.store.directory/'images'/name, media_type=media_type, headers=headers)
+        return Response(self.store.originals.read('images/'+name), media_type=media_type, headers=headers)

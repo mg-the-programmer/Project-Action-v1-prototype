@@ -82,7 +82,7 @@ export function CloudWorkspaceBackup({ occupied }: { occupied: boolean }) {
     <h2>Supabase backups</h2>
     {status?.configured ? <>
       <p>{status.automatic ? automaticMessage : "Run backups on demand or restore a saved copy below."}</p>
-      {status.lastBackup && <p>Last backup from this computer {new Date(status.lastBackup.completedAt * 1000).toLocaleString()}</p>}
+      {status.lastBackup && <p>Last known backup {new Date(status.lastBackup.completedAt * 1000).toLocaleString()}</p>}
       <button disabled={working || !occupied} onClick={() => void perform(backup)}>Back up now</button>
       <button disabled={busy} onClick={() => void perform(list)}>Find cloud backups</button>
       {snapshots?.length === 0 && <p>No complete backups found.</p>}

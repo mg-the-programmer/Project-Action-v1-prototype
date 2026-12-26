@@ -18,6 +18,8 @@ router = APIRouter(route_class=OrganizerRoute)
 
 @router.get('/workspace', tags=['Workspace'])
 async def workspace(application: WorkspaceApplication):
+    if application.store.cloud:
+        await asyncio.to_thread(application.store.refresh)
     return json_response({**application.store.read(), 'configuration': configuration(application)})
 
 @router.get('/baseline', tags=['Workspace'])

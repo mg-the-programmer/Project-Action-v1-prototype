@@ -181,9 +181,9 @@ class Organizer:
                 existing = next(
                     (s for s in state["sources"] if s["digest"] == digest and s["type"] == "journal"), None)
                 if existing:
-                    path = self.store.directory / "originals" / existing.get("transcriptFile", "")
+                    path = "originals/" + existing.get("transcriptFile", "")
                     incoming = matches[0].data if matches else text.encode()
-                    if not existing.get("transcriptFile") or not path.is_file() or path.read_bytes() != incoming:
+                    if not existing.get("transcriptFile") or not self.store.originals.exists(path) or self.store.originals.read(path) != incoming:
                         raise InputError(
                             "This existing recording has different or no saved transcript original. Open the existing recording and add or correct its transcript there; your new selection has not been saved.", 409)
         batch = {"id": str(uuid4()), "title": (title or "Historical import").strip(
@@ -208,7 +208,7 @@ class Organizer:
                         "Wait for this note to finish processing before importing an updated version.")
                 version = prior.get("sourceVersion", 1) + 1
                 original = f"{prior['id']}.v{version}.md"
-                (self.store.directory / "originals" / original).write_bytes(file.data)
+                self.store.originals.write("originals/" + original, file.data)
 
                 def update(s):
                     source = next(x for x in s["sources"] if x["id"] == prior["id"])
@@ -238,13 +238,12 @@ class Organizer:
                 if extension in AUDIO:
                     source.update(audioFile=source["id"] + extension,
                                   audioType=file.content_type or "application/octet-stream")
-                    (self.store.directory / "audio" / source["audioFile"]).write_bytes(file.data)
+                    self.store.originals.write("audio/" + source["audioFile"], file.data)
                     companion = companions.get(file.name)
                     if companion:
                         source["transcriptFile"] = source["id"] + \
                             Path(companion.name).suffix.lower()
-                        (self.store.directory / "originals" /
-                         source["transcriptFile"]).write_bytes(companion.data)
+                        self.store.originals.write("originals/" + source["transcriptFile"], companion.data)
                         try:
                             self._transcript(source, companion.data, Path(
                                 companion.name).suffix.lower() == ".json")
@@ -252,12 +251,10 @@ class Organizer:
                             source["error"] = "Companion transcript could not be read. Trying audio transcription instead."
                     elif (text or "").strip():
                         source.update(text=text.strip(), transcriptFile=source["id"] + ".txt")
-                        (self.store.directory / "originals" /
-                         source["transcriptFile"]).write_text(text, encoding="utf-8")
+                        self.store.originals.write("originals/" + source["transcriptFile"], text.encode("utf-8"))
                 else:
                     source["originalFile"] = source["id"] + extension
-                    (self.store.directory / "originals" /
-                     source["originalFile"]).write_bytes(file.data)
+                    self.store.originals.write("originals/" + source["originalFile"], file.data)
                     try:
                         self._transcript(source, file.data, extension == ".json")
                         if not source["text"] and extension == ".json":
@@ -312,7 +309,7 @@ class Organizer:
                 diagnostic("source.stage", sourceId=source_id, stage="transcribing")
                 saved_name = source.get("fileName", source["audioFile"])
                 recording = Upload(saved_name, source.get("audioType") or "application/octet-stream",
-                                   (self.store.directory / "audio" / source["audioFile"]).read_bytes())
+                                   self.store.originals.read("audio/" + source["audioFile"]))
                 result = await self.providers.transcribe(recording, saved_name)
                 if not result["text"].strip():
                     raise InputError(

@@ -5,6 +5,7 @@ import json
 import sqlite3
 import threading
 from pathlib import Path
+from .originals import DiskOriginals
 
 
 def default_preferences():
@@ -16,8 +17,11 @@ def empty_workspace():
 
 
 class Store:
+    cloud = False
+
     def __init__(self, directory, *, read_only=False):
         self.directory = Path(directory)
+        self.originals = DiskOriginals(self.directory)
         self._lock = threading.RLock()
         database = self.directory / "workspace.sqlite"
         if read_only:

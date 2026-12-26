@@ -17,14 +17,11 @@ from .knowledge import now
 from .reviewed_knowledge import validate_relationships
 from .assistance import KINDS as KNOWLEDGE_KINDS
 from .capture import metadata
+from .originals import safe_original as _safe
 
 LIMIT = 300*1024*1024
 KINDS = (*KNOWLEDGE_KINDS, 'context')
 HOME_SECTIONS = ['attention', 'work', 'recent', 'learnings']
-
-
-def _safe(path):
-    return isinstance(path, str) and bool(re.fullmatch(r'(?:audio|originals|images)/[a-zA-Z0-9._-]+', path)) and '..' not in path
 
 
 def _digest(data): return hashlib.sha256(data).hexdigest()
@@ -45,33 +42,28 @@ def _referenced_files(state):
 
 
 def _snapshot(store):
-    workspace = store.read()
-    references = _referenced_files(workspace)
-    for folder in ['audio', 'originals', 'images']:
-        references.update(folder+'/'+p.name for p in (Path(store.directory) /
-                          folder).iterdir() if p.is_file())
-    files = {}
-    for name in sorted(references):
+    workspace, inventory = store.snapshot() if store.cloud else (store.read(), None)
+    available = set(inventory) if inventory is not None else store.originals.names()
+    files = sorted(_referenced_files(workspace) | available)
+    for name in files:
         if not _safe(name):
             raise InputError('Backup contains an unsupported file reference.')
-        path = Path(store.directory)/name
-        if not path.is_file():
+        if name not in available:
             raise InputError(
                 'An original file is missing. Restore the file before making a complete backup.', 409)
-        files[name] = path
-    return workspace, files
+    return workspace, files, inventory
 
 
 async def _complete_backup(store, organizer):
     await organizer.idle()
-    workspace, originals = _snapshot(store)
+    workspace, originals, inventory = _snapshot(store)
     files, size = [], 0
-    for name, path in originals.items():
-        size += path.stat().st_size
+    for name in originals:
+        size += store.originals.size(name) if inventory is None else inventory[name]['bytes']
         if size > LIMIT:
             raise InputError(
                 'This workspace exceeds the browser backup limit. Stop the application and copy the complete private data folder instead.', 413)
-        data = path.read_bytes()
+        data = store.originals.read(name) if inventory is None else store.originals.read_entry(inventory[name])
         files.append({'path': name, 'data': base64.b64encode(
             data).decode(), 'digest': _digest(data)})
     return {'format': 'project-action-complete-backup', 'version': 1, 'createdAt': now(), 'workspace': workspace, 'files': files}
@@ -303,28 +295,52 @@ async def _restore_backup(store, organizer, backup):
             'Choose a complete Project Action backup; metadata export cannot restore recordings.')
     state = deepcopy(backup.get('workspace'))
     _validate_workspace(state)
-    names, size = {}, 0
+    if store.cloud:
+        names = set()
+        for name, data, _ in _decoded_files(backup):
+            store.originals.write(name, data)
+            names.add(name)
+        return _restore_cloud(store, current, state, names)
     with TemporaryDirectory(prefix='.restore-', dir=store.directory, ignore_cleanup_errors=True) as temporary:
         staging = Path(temporary)
-        for file in backup['files']:
-            if not isinstance(file, dict) or not _safe(file.get('path')) or file['path'] in names or not isinstance(file.get('data'), str) or not re.fullmatch(r'[a-zA-Z0-9+/]*={0,2}', file['data']):
-                raise InputError('The backup contains an invalid original file.')
-            try:
-                data = base64.b64decode(file['data'], validate=True)
-            except ValueError:
-                raise InputError('The backup contains an invalid original file.')
-            size += len(data)
-            digest = _digest(data)
-            if size > LIMIT or digest != file.get('digest'):
-                raise InputError('The backup contains an incomplete or damaged file.')
-            staged = staging/file['path']
+        names = {}
+        for name, data, digest in _decoded_files(backup):
+            staged = staging/name
             staged.parent.mkdir(parents=True, exist_ok=True)
             with staged.open('xb') as output:
                 output.write(data)
                 output.flush()
                 os.fsync(output.fileno())
-            names[file['path']] = digest
+            names[name] = digest
         return _install_restore(store, current, state, staging, names)
+
+
+def _decoded_files(backup):
+    seen, size = set(), 0
+    for file in backup['files']:
+        if not isinstance(file, dict) or not _safe(file.get('path')) or file['path'] in seen or not isinstance(file.get('data'), str) or not re.fullmatch(r'[a-zA-Z0-9+/]*={0,2}', file['data']):
+            raise InputError('The backup contains an invalid original file.')
+        try:
+            data = base64.b64decode(file['data'], validate=True)
+        except ValueError:
+            raise InputError('The backup contains an invalid original file.')
+        size += len(data)
+        digest = _digest(data)
+        if size > LIMIT or digest != file.get('digest'):
+            raise InputError('The backup contains an incomplete or damaged file.')
+        seen.add(file['path'])
+        yield file['path'], data, digest
+
+
+def _restore_cloud(store, current, state, names):
+    if not _referenced_files(state) <= names:
+        raise InputError('The backup is missing an original recording or document.')
+    _normalize_interrupted(state)
+    if current is None:
+        store.initialize(state)
+    else:
+        store.replace_from_backup(state, current['revision'])
+    return {'restored': True, 'sources': len(state['sources']), 'originals': len(names)}
 
 
 def _normalize_interrupted(state):
@@ -358,6 +374,10 @@ class WorkspaceRecovery:
         self.store = store
 
     def recover_interrupted(self):
+        if self.store.cloud:
+            # A different backend may still own a cloud job. Bootstrap of the
+            # point-in-time archive normalizes jobs from that old snapshot.
+            return
         state = self.store.read()
         if _normalize_interrupted(state):
             self.store.update(_normalize_interrupted)
@@ -369,11 +389,14 @@ class WorkspaceRecovery:
         return await _restore_backup(self.store, organizer, backup)
 
     def write_archive(self, output):
-        workspace, originals = _snapshot(self.store)
+        workspace, originals, inventory = _snapshot(self.store)
         with ZipFile(output, 'w', compression=ZIP_DEFLATED, compresslevel=3) as archive:
             archive.writestr('workspace.json', json.dumps(workspace, ensure_ascii=False).encode())
-            for name, path in originals.items():
-                archive.write(path, name)
+            for name in originals:
+                if inventory is None:
+                    archive.write(self.store.directory/name, name)
+                else:
+                    archive.writestr(name, self.store.originals.read_entry(inventory[name]))
         return workspace['revision']
 
     def prepare_restore(self):
@@ -381,23 +404,28 @@ class WorkspaceRecovery:
 
     def restore_archive(self, content, current):
         try:
-            with ZipFile(content) as archive, TemporaryDirectory(prefix='.restore-', dir=self.store.directory, ignore_cleanup_errors=True) as temporary:
-                staging = Path(temporary)
+            with ZipFile(content) as archive:
                 entries = archive.namelist()
                 names = set(entries) - {'workspace.json'}
                 if len(entries) != len(names) + 1 or any(not _safe(name) for name in names):
                     raise InputError('The cloud backup contains an invalid original file.')
                 state = json.loads(archive.read('workspace.json'))
                 _validate_workspace(state)
-                digests = {}
-                for name in sorted(names):
-                    staged = staging/name
-                    staged.parent.mkdir(parents=True, exist_ok=True)
-                    with archive.open(name) as source, staged.open('xb') as output:
-                        copyfileobj(source, output)
-                        output.flush()
-                        os.fsync(output.fileno())
-                    digests[name] = _file_digest(staged)
-                return _install_restore(self.store, current, state, staging, digests)
+                if self.store.cloud:
+                    for name in sorted(names):
+                        self.store.originals.write(name, archive.read(name))
+                    return _restore_cloud(self.store, current, state, names)
+                with TemporaryDirectory(prefix='.restore-', dir=self.store.directory, ignore_cleanup_errors=True) as temporary:
+                    staging = Path(temporary)
+                    digests = {}
+                    for name in sorted(names):
+                        staged = staging/name
+                        staged.parent.mkdir(parents=True, exist_ok=True)
+                        with archive.open(name) as source, staged.open('xb') as output:
+                            copyfileobj(source, output)
+                            output.flush()
+                            os.fsync(output.fileno())
+                        digests[name] = _file_digest(staged)
+                    return _install_restore(self.store, current, state, staging, digests)
         except (BadZipFile, KeyError, UnicodeError, json.JSONDecodeError) as error:
             raise InputError('The cloud backup archive is incomplete or damaged.') from error

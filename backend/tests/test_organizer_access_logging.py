@@ -12,6 +12,7 @@ from backend.app.main import app
 
 def test_native_uvicorn_access_log_redacts_source_name_and_query(tmp_path, monkeypatch, caplog):
     monkeypatch.setenv("ORGANIZER_DIRECTORY", str(tmp_path))
+    monkeypatch.setenv("ACTION_WORKSPACE_STORAGE", "local")
 
     async def exercise():
         listener = socket.socket()

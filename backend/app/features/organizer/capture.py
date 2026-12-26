@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from datetime import datetime
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -75,7 +74,7 @@ class Capture:
         if recorded is not None:
             source['recordedAt'] = recorded
         source['originalFile'] = source['id'] + '.txt'
-        path = self.store.directory / 'originals' / source['originalFile']
+        name = 'originals/' + source['originalFile']
         created = False
 
         def save(state):
@@ -83,18 +82,15 @@ class Capture:
             prior = previous_capture(state['sources'], capture)
             if prior:
                 return prior
-            with path.open('xb') as original:
-                created = True
-                original.write(content.encode('utf-8'))
-                original.flush()
-                os.fsync(original.fileno())
+            self.store.originals.write(name, content.encode('utf-8'), exclusive=True)
+            created = True
             state['sources'].append(source)
             return source
         try:
             return self.store.update(save)
         except BaseException:
             if created:
-                path.unlink(missing_ok=True)
+                self.store.originals.remove(name)
             raise
 
     def append_note(self, source_id, patch):

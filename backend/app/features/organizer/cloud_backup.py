@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 import hashlib
+from io import BytesIO
 import json
 import os
 import re
@@ -24,6 +26,25 @@ PART_SIZE = 5 * 1024 * 1024
 INTERVAL = 24 * 60 * 60
 CHECK_INTERVAL = 15 * 60
 BACKUP_ID = re.compile(r'\d{8}T\d{12}Z-[a-f0-9]{32}')
+
+
+def service_headers(config):
+    headers = {'apikey': config.secret}
+    if not config.secret.startswith('sb_secret_'):
+        headers['Authorization'] = f'Bearer {config.secret}'
+    return headers
+
+
+def seal_payload(cipher, name, content):
+    nonce = os.urandom(12)
+    return nonce + cipher.encrypt(nonce, content, name.encode())
+
+
+def open_payload(cipher, name, content):
+    try:
+        return cipher.decrypt(content[:12], content[12:], name.encode())
+    except (InvalidTag, ValueError) as error:
+        raise InputError('Could not verify encrypted workspace data. Check the encryption key and data integrity.', 409) from error
 
 
 @dataclass(frozen=True)
@@ -63,11 +84,8 @@ class CloudBackupConfig:
 class SupabaseBackupStorage:
     def __init__(self, config, transport=None):
         self.bucket = config.bucket
-        headers = {'apikey': config.secret}
-        if not config.secret.startswith('sb_secret_'):
-            headers['Authorization'] = f'Bearer {config.secret}'
         self.client = httpx.AsyncClient(
-            base_url=f'{config.url}/storage/v1/', headers=headers,
+            base_url=f'{config.url}/storage/v1/', headers=service_headers(config),
             timeout=httpx.Timeout(60, connect=10), transport=transport,
             follow_redirects=False,
         )
@@ -148,13 +166,17 @@ class CloudBackups:
         self.storage = SupabaseBackupStorage(config, transport) if config else None
         self.cipher = AESGCM(config.key) if config else None
         self.state = {}
-        if config:
+        self.state_path = None
+        self.file_lock = None
+        if config and not recovery.store.cloud:
             scope = hashlib.sha256(config.url.encode() + b'\0' + config.bucket.encode() + b'\0' + config.key).hexdigest()[:20]
             self.state_path = recovery.store.directory / f'.cloud-backup-{scope}.json'
             self.file_lock = FileLock(self.state_path.with_suffix('.lock'))
             self.state = self._read_state()
 
     def _read_state(self):
+        if self.state_path is None:
+            return self.state
         try:
             saved = json.loads(self.state_path.read_text(encoding='utf-8'))
             if isinstance(saved, dict):
@@ -171,9 +193,10 @@ class CloudBackups:
 
     def _save_state(self, **changes):
         state = {**self.state, **changes}
-        temporary = self.state_path.with_suffix('.tmp')
-        temporary.write_text(json.dumps(state), encoding='utf-8')
-        temporary.replace(self.state_path)
+        if self.state_path is not None:
+            temporary = self.state_path.with_suffix('.tmp')
+            temporary.write_text(json.dumps(state), encoding='utf-8')
+            temporary.replace(self.state_path)
         self.state = state
 
     def _require_config(self):
@@ -181,14 +204,13 @@ class CloudBackups:
             raise InputError(self.configuration_error or 'Configure cloud backups on this computer first.', 409)
 
     def _seal(self, name, content):
-        nonce = os.urandom(12)
-        return nonce + self.cipher.encrypt(nonce, content, name.encode())
+        return seal_payload(self.cipher, name, content)
 
     def _open(self, name, content):
-        try:
-            return self.cipher.decrypt(content[:12], content[12:], name.encode())
-        except (InvalidTag, ValueError) as error:
-            raise InputError('Could not verify the cloud backup. Check the encryption key and backup integrity.', 409) from error
+        return open_payload(self.cipher, name, content)
+
+    def _archive_buffer(self):
+        return BytesIO() if self.recovery.store.cloud else TemporaryFile(dir=self.recovery.store.directory)
 
     def _manifest(self, name, encrypted):
         try:
@@ -215,11 +237,16 @@ class CloudBackups:
         async with self.lock:
             self.error = None
             try:
-                with self.file_lock.acquire(timeout=0):
+                with self.file_lock.acquire(timeout=0) if self.file_lock else nullcontext():
                     self.state = self._read_state()
-                    if only_if_due and not self._due():
-                        return None
                     try:
+                        if self.recovery.store.cloud:
+                            await _disk_work(self.recovery.store.refresh)
+                        if only_if_due:
+                            if self.recovery.store.cloud and not self.state.get('lastBackup'):
+                                await self._load_latest_status()
+                            if not self._due():
+                                return None
                         await self.storage.check_private()
                         return await self._backup()
                     except InputError as error:
@@ -247,7 +274,7 @@ class CloudBackups:
 
         backup_id = pending or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '-' + uuid4().hex
         manifest_name = f'manifests/{backup_id}.enc'
-        with TemporaryFile(dir=self.recovery.store.directory) as archive:
+        with self._archive_buffer() as archive:
             revision = await _disk_work(self.recovery.write_archive, archive)
             total = archive.tell()
             parts = (total + PART_SIZE - 1) // PART_SIZE
@@ -262,6 +289,15 @@ class CloudBackups:
         self._record_success(backup_id, revision)
         return self.state['lastBackup']
 
+    async def _load_latest_status(self):
+        backups = await self.list_backups()
+        if backups:
+            latest = max(backups, key=lambda backup: backup['createdAt'])
+            name = f"manifests/{latest['id']}.enc"
+            manifest = self._manifest(name, await self.storage.download(name))
+            self._save_state(lastBackup={'id': latest['id'], 'revision': manifest['revision'],
+                                        'completedAt': datetime.fromisoformat(latest['createdAt']).timestamp()})
+
     def _record_success(self, backup_id, revision):
         self._save_state(pending=None, error=None, lastBackup={'id': backup_id, 'revision': revision, 'completedAt': time()})
 
@@ -274,24 +310,36 @@ class CloudBackups:
         async with self.lock:
             current = self.recovery.prepare_restore()
             await self.storage.check_private()
-            manifest_name = f'manifests/{backup_id}.enc'
-            encrypted = await self.storage.download(manifest_name, missing=True)
-            if encrypted is None:
-                raise InputError('The selected cloud backup is unavailable.', 404)
-            manifest = self._manifest(manifest_name, encrypted)
-            with TemporaryFile(dir=self.recovery.store.directory) as archive:
-                remaining = manifest['bytes']
-                for index in range(manifest['parts']):
-                    name = f'parts/{backup_id}/{index}.enc'
-                    encrypted = await self.storage.download(name, missing=True)
-                    if encrypted is None:
-                        raise InputError('An original backup part is missing. Try another cloud backup.', 409)
-                    data = self._open(name, encrypted)
-                    if len(data) != min(remaining, PART_SIZE):
-                        raise InputError('A cloud backup part is incomplete.', 409)
-                    remaining -= len(data)
-                    archive.write(data)
+            with self._archive_buffer() as archive:
+                await self._download_archive(backup_id, archive)
                 return await _disk_work(self.recovery.restore_archive, archive, current)
+
+    async def _download_archive(self, backup_id, archive):
+        manifest_name = f'manifests/{backup_id}.enc'
+        encrypted = await self.storage.download(manifest_name, missing=True)
+        if encrypted is None:
+            raise InputError('The selected cloud backup is unavailable.', 404)
+        manifest = self._manifest(manifest_name, encrypted)
+        remaining = manifest['bytes']
+        for index in range(manifest['parts']):
+            name = f'parts/{backup_id}/{index}.enc'
+            encrypted = await self.storage.download(name, missing=True)
+            if encrypted is None:
+                raise InputError('An original backup part is missing. Try another cloud backup.', 409)
+            data = self._open(name, encrypted)
+            if len(data) != min(remaining, PART_SIZE):
+                raise InputError('A cloud backup part is incomplete.', 409)
+            remaining -= len(data)
+            archive.write(data)
+
+    async def initialize_workspace(self):
+        backups = await self.list_backups()
+        if not backups:
+            raise InputError('There is no complete Supabase backup to initialize the live workspace.', 409)
+        latest = max(backups, key=lambda backup: backup['createdAt'])
+        with self._archive_buffer() as archive:
+            await self._download_archive(latest['id'], archive)
+            await _disk_work(self.recovery.restore_archive, archive, None)
 
     def _due(self):
         last = self.state.get('lastBackup') or {}
