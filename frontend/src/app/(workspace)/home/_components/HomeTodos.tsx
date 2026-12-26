@@ -10,7 +10,7 @@ export function HomeTodos() {
   const [draft, setDraft] = useState("");
   const capture = useRef<{ key: string; title: string } | null>(null);
   const todos = state?.todos || [];
-  const open = todos.filter((todo) => !todo.done);
+  const open = todos.filter((todo) => !todo.done).reverse();
   const completed = todos.filter((todo) => todo.done);
 
   function rows(entries: Todo[]) {
@@ -25,7 +25,7 @@ export function HomeTodos() {
   }
 
   return <section className="oa-home-section oa-todos" aria-labelledby="home-todo-heading">
-    <div className="oa-section-heading"><div><h2 id="home-todo-heading">To-do</h2><p className="oa-muted">Small things you want to get done.</p></div><span className="oa-todo-count">{open.length} to do</span></div>
+    <div className="oa-section-heading"><h2 id="home-todo-heading">To-do</h2><span className="oa-todo-count">{open.length} to do</span></div>
     <form className="oa-todo-add" onSubmit={(event) => {
       event.preventDefault();
       const title = draft.trim();
@@ -39,7 +39,8 @@ export function HomeTodos() {
       <input aria-label="New to-do" placeholder="Add something to do…" value={draft} maxLength={300} disabled={busy} onChange={(event) => setDraft(event.target.value)} />
       <button className="oa-primary" disabled={busy || !draft.trim()}>＋ Add</button>
     </form>
-    {open.length ? rows(open) : <p className="oa-todo-empty">{completed.length ? "All caught up. Add something whenever you need." : "Your list is clear. Add a reminder whenever you need."}</p>}
+    {open.length ? rows(open.slice(0, 3)) : <p className="oa-todo-empty">No open reminders.</p>}
+    {open.length > 3 && <details className="oa-todo-completed"><summary>More to-dos · {open.length - 3}</summary>{rows(open.slice(3))}</details>}
     {!!completed.length && <details className="oa-todo-completed"><summary>Completed · {completed.length}</summary>{rows(completed)}</details>}
   </section>;
 }
