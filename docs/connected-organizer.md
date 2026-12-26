@@ -69,11 +69,31 @@ The existing retrieval and analytics endpoints run in the same FastAPI process o
 
 ## Storage and backup
 
-The local application owns `.local/organizer/workspace.sqlite`, `audio/` and `originals/`. This extends the earlier spec's Supabase-only storage assumption for this computer; see ADR 0006. It does not provide cloud or cross-device synchronization.
+The local application owns `.local/organizer/workspace.sqlite`, `audio/`, `originals/` and `images/`. Each installation has its own working copy. See ADR 0006 for the storage decision.
 
 Settings offers a complete backup containing a logical database snapshot plus original documents, recordings and saved recreation images with integrity digests. The restore control accepts that format only into an empty workspace, validates files and relationships, and preserves an occupied workspace. Metadata export is labeled separately and cannot restore recordings.
 
 Browser backups support up to 300 MB of original files. For a larger library, stop the application and copy the entire `.local/organizer/` directory, including any SQLite sidecar files, to a private backup location. Restore that complete directory only while the application is stopped, retaining a copy of the previous directory. Backups contain private journal content; store them accordingly.
+
+### Supabase backup and restore
+
+1. In the existing Supabase project, create a **private** Storage bucket named `project-action-backups`. Use a server-side secret API key from that project for this local backend. Keep it out of frontend configuration, Git, and chat.
+2. On the source computer, create `.local/action-cloud-backup.env` in the project root. Fill in the following settings. Generate the encryption key once with `bun -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` in a private terminal and save that key in your password manager for Mac restore.
+
+   ```dotenv
+   ACTION_BACKUP_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+   ACTION_BACKUP_SUPABASE_KEY=YOUR_SERVER_SIDE_SECRET_KEY
+   ACTION_BACKUP_ENCRYPTION_KEY=YOUR_64_CHARACTER_HEX_KEY
+   ACTION_BACKUP_BUCKET=project-action-backups
+   ACTION_BACKUP_AUTOMATIC=true
+   ```
+
+3. Restart the backend after installing the current backend dependencies. Open **Settings → Supabase backups** to see the latest successful upload or run **Back up now**. When automatic backups are enabled, the backend checks at startup and every 15 minutes while running. After the first backup, it makes a new snapshot once a day if the workspace changed. Failed uploads are retried and a snapshot appears in the list only after every encrypted part has uploaded.
+4. Follow the [Mac restore commands](../README.md#restore-a-supabase-backup-on-a-mac) to apply the patch, install the private configuration, and restore the latest snapshot. In **Settings → Supabase backups → Find cloud backups**, you can choose a specific snapshot to restore into an empty workspace.
+
+Cloud snapshots include the workspace and its original files, including recordings and images. Each uploaded object is at most about 5 MiB, so the cloud format can accommodate a workspace larger than the single-file limit and the browser export limit, subject to available Supabase Storage quota. Snapshots are retained in the bucket. Track available capacity under Storage and keep the encryption key separately. Each restored workspace is a point-in-time copy.
+
+To run backups from Windows Task Scheduler or another operating-system scheduler, set `ACTION_BACKUP_AUTOMATIC=external` on the source computer. Run `python -m backend.tools.cloud_backup` from the project root using the project's virtual environment. The command opens the workspace read-only and uploads a snapshot when a changed workspace is due for its daily backup. The Mac restore path stays the same.
 
 ## Scope and verification
 

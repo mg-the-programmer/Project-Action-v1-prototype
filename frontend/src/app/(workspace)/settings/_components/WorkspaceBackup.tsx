@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { call, type AppState } from "@/shared/lib/organizer-client";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
+import { CloudWorkspaceBackup } from "./CloudWorkspaceBackup";
 
 type BackupPreview = { format: string; version: number; createdAt: string; workspace: { sources: unknown[]; items: unknown[] }; files: unknown[] };
 
@@ -10,7 +11,7 @@ export function WorkspaceBackup({ state }: { state: AppState }) {
   const { mutate } = useWorkspaceContext();
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
   const [backup, setBackup] = useState<BackupPreview | null>(null);
-  const occupied = !!(state.sources.length || state.items.length || state.links.length || state.threads.length || state.batches.length);
+  const occupied = !!(state.sources.length || state.items.length || state.links.length || state.threads.length || state.batches.length || state.topics?.length || state.recreations?.length || state.todos?.length);
   async function download() {
     setBusy(true); setError(""); setMessage("");
     try {
@@ -49,6 +50,7 @@ export function WorkspaceBackup({ state }: { state: AppState }) {
     finally { setBusy(false); }
   }
   return <div>
+    <CloudWorkspaceBackup occupied={occupied} />
     <h2>Complete workspace backup</h2>
     <p>Download your saved organization, preferences, original recordings, documents and recreation images together. This backup contains your personal material.</p>
     <button disabled={busy} onClick={() => void download()}>{busy ? "Working…" : "Download complete backup"}</button>

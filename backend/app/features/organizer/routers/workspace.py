@@ -65,6 +65,23 @@ async def backup(application: WorkspaceApplication):
 async def restore(request: Request, application: WorkspaceApplication):
     return json_response(await application.recovery.restore(application.organizer, await object_body(request)), 201)
 
+@router.get('/cloud-backup', tags=['Backup'])
+async def cloud_backup_status(application: WorkspaceApplication):
+    return json_response(application.cloud_backups.status())
+
+@router.get('/cloud-backup/snapshots', tags=['Backup'])
+async def cloud_backup_list(application: WorkspaceApplication):
+    return json_response(await application.cloud_backups.list_backups())
+
+@router.post('/cloud-backup/snapshots', tags=['Backup'], status_code=201)
+async def create_cloud_backup(application: WorkspaceApplication):
+    return json_response(await application.cloud_backups.backup(), 201)
+
+@router.post('/cloud-backup/restore', tags=['Backup'], status_code=201)
+async def restore_cloud_backup(request: Request, application: WorkspaceApplication):
+    backup_id = (await object_body(request)).get('id')
+    return json_response(await application.cloud_backups.restore(backup_id), 201)
+
 @router.post('/import-existing', tags=['Journals'])
 async def import_existing(application: WorkspaceApplication):
     organizer = application.organizer

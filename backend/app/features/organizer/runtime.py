@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from backend.app.core.config import REPOSITORY_ROOT
 from .store import Store
 from .recovery import WorkspaceRecovery
+from .cloud_backup import CloudBackups
 from .service import Organizer
 from .providers import ConfiguredProviders
 from .images import Images, ConfiguredImages
@@ -25,10 +26,12 @@ class Application:
     notion: NotionSync
     knowledge: Knowledge
     recovery: WorkspaceRecovery
+    cloud_backups: CloudBackups
 
     async def close(self):
         # Cancel pending transport work before closing SQLite. The saved source
         # state is recovered as retryable on the next application startup.
+        await self.cloud_backups.close()
         await self.organizer.close()
         self.store.close()
 
@@ -44,7 +47,10 @@ def build_application(directory=None, providers=None, options=None):
         providers, ConfiguredProviders) else SimpleNamespace(configured=False))
     memory = Memory(store, memory_provider)
     organizer.memory = memory
-    return Application(store, organizer, providers, images, memory, notion, Knowledge(store), WorkspaceRecovery(store))
+    recovery = WorkspaceRecovery(store)
+    cloud_backups = CloudBackups(recovery, options.get('cloud_backup'),
+        transport=options.get('cloud_backup_transport'), configuration_error=options.get('cloud_backup_error'))
+    return Application(store, organizer, providers, images, memory, notion, Knowledge(store), recovery, cloud_backups)
 
 
 def attach_application(app, application):

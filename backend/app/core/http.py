@@ -13,7 +13,8 @@ from .logging import diagnostic, failure_details, request_id
 
 def _route_shape(path):
     singles = {'workspace', 'threads', 'notion', 'upload', 'todos', 'capture/sources', 'sources/search', 'journals/retranscribe', 'items', 'topics', 'context', 'ask',
-               'baseline', 'links', 'preferences', 'export', 'backup', 'restore', 'import-existing', 'notion/sync', 'notion/open', 'recall'}
+               'baseline', 'links', 'preferences', 'export', 'backup', 'restore', 'import-existing', 'notion/sync', 'notion/open', 'recall',
+               'cloud-backup', 'cloud-backup/snapshots', 'cloud-backup/restore'}
     if path in singles:
         return '/api/'+path
     if re.fullmatch(r'sources/[\w-]+/notes(?:/[\w-]+)?', path, re.ASCII):
@@ -50,7 +51,7 @@ class OrganizerRoute(APIRoute):
             except ValueError:
                 identifier = str(uuid4())
             token = request_id.set(identifier)
-            polling = request.method == "GET" and path in ["workspace", "notion", "baseline"]
+            polling = request.method == "GET" and path in ["workspace", "notion", "baseline", "cloud-backup"]
             metadata = {}
             async def execute():
                 if request.url.hostname not in ["localhost", "127.0.0.1", "::1"]:

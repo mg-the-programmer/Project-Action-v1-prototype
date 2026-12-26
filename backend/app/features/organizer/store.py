@@ -16,13 +16,17 @@ def empty_workspace():
 
 
 class Store:
-    def __init__(self, directory):
+    def __init__(self, directory, *, read_only=False):
         self.directory = Path(directory)
+        self._lock = threading.RLock()
+        database = self.directory / "workspace.sqlite"
+        if read_only:
+            self.db = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True,
+                                      check_same_thread=False, isolation_level=None)
+            return
         for name in ("audio", "images", "originals"):
             (self.directory / name).mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
-        self.db = sqlite3.connect(self.directory / "workspace.sqlite",
-                                  check_same_thread=False, isolation_level=None)
+        self.db = sqlite3.connect(database, check_same_thread=False, isolation_level=None)
         self.db.executescript(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), content TEXT NOT NULL);")
         self.db.execute("INSERT OR IGNORE INTO workspace VALUES(1,?)",

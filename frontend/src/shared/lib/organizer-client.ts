@@ -26,7 +26,7 @@ export async function call<T = unknown>(
   const started = performance.now();
   const requestId = crypto.randomUUID();
   const details = { requestId, method, route: safeApiRoute(path) };
-  const polling = method === "GET" && ["/api/workspace", "/api/notion", "/api/baseline"].includes(details.route);
+  const polling = method === "GET" && ["/api/workspace", "/api/notion", "/api/baseline", "/api/cloud-backup"].includes(details.route);
   let status: number | undefined;
   let reason: "http_error" | "connection" | "invalid_response" = "connection";
   if (!polling) diagnostic("api.started", details);

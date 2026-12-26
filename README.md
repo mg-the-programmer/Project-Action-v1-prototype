@@ -42,9 +42,89 @@ The connected flow is:
 
 Analysis uses the existing `.env` chat configuration. Keys stay on the server. Recordings remain saved if automatic transcription fails; a transcript can be added manually. The application also supports manual organization when analysis is unavailable.
 
-Data lives in **`.local/organizer/`**, excluded from Git. Stop the application and copy that entire directory for a complete backup, including the database, original recordings and uploaded documents. **Settings → Export workspace data** exports organization metadata; it does not include audio or original files and is not a complete backup.
+Data lives in **`.local/organizer/`**, excluded from Git. **Settings → Complete workspace backup** downloads a local backup including original recordings and uploaded documents. For a large library, stop the application and copy the entire directory. **Export metadata only** is an inspection export. For automatic encrypted backups and Mac restores, see [Supabase backup and restore](docs/connected-organizer.md#supabase-backup-and-restore).
 
 See [connected application notes](docs/connected-organizer.md) for configuration, verification and remaining integrations. The older knowledge-base pipeline and Insights setup are documented below.
+
+## Restore a Supabase backup on a Mac
+
+These steps use Python 3.11 or newer and Bun. From Windows, transfer `project-action-supabase-backup.patch` and `.local/action-cloud-backup.env` to the Mac's `~/Downloads/` folder. Transfer the `.env` file privately. It contains the Supabase server key and the encryption key that unlocks the existing backups.
+
+### Apply the patch and install dependencies
+
+Run these commands from the **Project Action repository root** on the Mac. If your checkout already includes the cloud-backup change, start with the dependency commands.
+
+```sh
+git apply --check "$HOME/Downloads/project-action-supabase-backup.patch" && \
+  git apply "$HOME/Downloads/project-action-supabase-backup.patch"
+
+test -x backend/.venv/bin/python || python3 -m venv backend/.venv
+backend/.venv/bin/python -m pip install -e ./backend
+bun install --cwd frontend --frozen-lockfile
+```
+
+### Install the private backup configuration
+
+The commands reuse the Windows keys, set the Mac to restore on demand, and refuse to overwrite an existing Mac backup configuration. If the file already exists, check locally that it uses the same bucket and encryption key and set `ACTION_BACKUP_AUTOMATIC=false` before starting the app.
+
+```sh
+(
+  set -euC
+  mkdir -p .local
+  test -r "$HOME/Downloads/action-cloud-backup.env"
+  umask 077
+  sed 's/^ACTION_BACKUP_AUTOMATIC=.*/ACTION_BACKUP_AUTOMATIC=false/' \
+    "$HOME/Downloads/action-cloud-backup.env" > .local/action-cloud-backup.env
+  grep -qx 'ACTION_BACKUP_AUTOMATIC=false' .local/action-cloud-backup.env
+)
+```
+
+### Start the app and restore the latest snapshot
+
+Stop the old Mac backend and frontend if they are running. From the repository root, start the backend in one terminal and leave it running.
+
+```sh
+backend/.venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+This uses the current Mac workspace. Restore requires an empty workspace. If you already saved data on the Mac, start the backend with `ORGANIZER_DIRECTORY=.local/organizer-from-supabase` before the command above to use a separate folder. Use the same setting each time you start that restored workspace.
+
+In another terminal at the repository root, run this to restore the newest complete Supabase snapshot.
+
+```sh
+backend/.venv/bin/python - <<'PY'
+import json
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+api = "http://127.0.0.1:8000/api/cloud-backup"
+try:
+    with urlopen(f"{api}/snapshots", timeout=60) as response:
+        backups = json.load(response)
+    if not backups:
+        raise SystemExit("No complete Supabase backups were found.")
+    latest = max(backups, key=lambda backup: backup["createdAt"])
+    request = Request(
+        f"{api}/restore",
+        data=json.dumps({"id": latest["id"]}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urlopen(request, timeout=900) as response:
+        result = json.load(response)
+    print(f"Restored {result['sources']} sources and {result['originals']} original files.")
+except HTTPError as error:
+    raise SystemExit(json.load(error).get("detail", str(error))) from None
+PY
+```
+
+In the second terminal, start the frontend.
+
+```sh
+bun run --cwd frontend app:frontend
+```
+
+Open [Project Action](http://127.0.0.1:3000/journals), check a recent journal, and play an original recording. To choose a different snapshot, use **Settings → Supabase backups → Find cloud backups** in an empty workspace. When the Mac becomes your primary installation, set `ACTION_BACKUP_AUTOMATIC=true` in `.local/action-cloud-backup.env` and restart its backend to enable daily backups there while it runs.
 
 ## Local setup
 

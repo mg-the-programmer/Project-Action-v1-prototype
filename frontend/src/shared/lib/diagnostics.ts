@@ -3,7 +3,8 @@
 const singleRoutes = new Set([
   "workspace", "threads", "notion", "upload", "todos", "capture/sources", "sources/search", "journals/retranscribe", "items", "topics",
   "context", "ask", "baseline", "links", "preferences", "export", "backup",
-  "restore", "import-existing", "notion/sync", "notion/open",
+  "restore", "import-existing", "notion/sync", "notion/open", "cloud-backup",
+  "cloud-backup/snapshots", "cloud-backup/restore",
 ]);
 
 export function safeApiRoute(path: string): string {

@@ -4,11 +4,14 @@ import base64
 import hashlib
 import math
 import re
+import json
 from datetime import datetime
 from pathlib import Path
 from copy import deepcopy
 import os
+from shutil import copyfileobj
 from tempfile import TemporaryDirectory
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 from backend.app.core.errors import InputError
 from .knowledge import now
 from .reviewed_knowledge import validate_relationships
@@ -41,14 +44,13 @@ def _referenced_files(state):
     return paths
 
 
-async def _complete_backup(store, organizer):
-    await organizer.idle()
+def _snapshot(store):
     workspace = store.read()
     references = _referenced_files(workspace)
     for folder in ['audio', 'originals', 'images']:
         references.update(folder+'/'+p.name for p in (Path(store.directory) /
                           folder).iterdir() if p.is_file())
-    files, size = [], 0
+    files = {}
     for name in sorted(references):
         if not _safe(name):
             raise InputError('Backup contains an unsupported file reference.')
@@ -56,6 +58,15 @@ async def _complete_backup(store, organizer):
         if not path.is_file():
             raise InputError(
                 'An original file is missing. Restore the file before making a complete backup.', 409)
+        files[name] = path
+    return workspace, files
+
+
+async def _complete_backup(store, organizer):
+    await organizer.idle()
+    workspace, originals = _snapshot(store)
+    files, size = [], 0
+    for name, path in originals.items():
         size += path.stat().st_size
         if size > LIMIT:
             raise InputError(
@@ -237,83 +248,83 @@ def _validate_workspace(state):
             invalid()
 
 
-async def _restore_backup(store, organizer, backup):
-    await organizer.idle()
+def _empty_for_restore(store):
     current = store.read()
     if any(current.get(key) for key in ['sources', 'items', 'links', 'threads', 'batches', 'topics', 'recreations', 'todos']):
         raise InputError(
             'Restore only into an empty workspace. Your saved workspace has been preserved.', 409)
+    return current
+
+
+def _file_digest(path):
+    with path.open('rb') as content:
+        return hashlib.file_digest(content, 'sha256').hexdigest()
+
+
+def _install_restore(store, current, state, staging, names):
+    if not _referenced_files(state) <= names.keys():
+        raise InputError('The backup is missing an original recording or document.')
+    _normalize_interrupted(state)
+    created = []
+
+    def save(active):
+        if active['revision'] != current['revision']:
+            raise InputError(
+                'The workspace changed during restore. Your new saved changes are preserved.', 409)
+        for name, digest in names.items():
+            destination = store.directory/name
+            if destination.is_symlink() or destination.parent.is_symlink():
+                raise InputError('A restore file conflicts with an existing original. The workspace is preserved.', 409)
+            try:
+                # Install atomically without replacing any pre-existing originals.
+                os.link(staging/name, destination)
+                created.append(destination)
+            except FileExistsError:
+                if not destination.is_file() or _file_digest(destination) != digest:
+                    raise InputError('A restore file conflicts with an existing original. The workspace is preserved.', 409)
+        active.clear()
+        active.update(state)
+        active['revision'] = current['revision']
+
+    try:
+        store.update(save)
+    except BaseException:
+        for destination in reversed(created):
+            destination.unlink(missing_ok=True)
+        raise
+    return {'restored': True, 'sources': len(state['sources']), 'originals': len(names)}
+
+
+async def _restore_backup(store, organizer, backup):
+    await organizer.idle()
+    current = _empty_for_restore(store)
     if not isinstance(backup, dict) or backup.get('format') != 'project-action-complete-backup' or backup.get('version') != 1 or not isinstance(backup.get('files'), list):
         raise InputError(
             'Choose a complete Project Action backup; metadata export cannot restore recordings.')
     state = deepcopy(backup.get('workspace'))
     _validate_workspace(state)
-    decoded, size = {}, 0
-    for file in backup['files']:
-        if not isinstance(file, dict) or not _safe(file.get('path')) or file['path'] in decoded or not isinstance(file.get('data'), str) or not re.fullmatch(r'[a-zA-Z0-9+/]*={0,2}', file['data']):
-            raise InputError('The backup contains an invalid original file.')
-        try:
-            data = base64.b64decode(file['data'], validate=True)
-        except ValueError:
-            raise InputError('The backup contains an invalid original file.')
-        size += len(data)
-        if size > LIMIT or _digest(data) != file.get('digest'):
-            raise InputError('The backup contains an incomplete or damaged file.')
-        decoded[file['path']] = data
-    if any(not _safe(name) or name not in decoded for name in _referenced_files(state)):
-        raise InputError('The backup is missing an original recording or document.')
-    for name, data in decoded.items():
-        path = Path(store.directory)/name
-        if path.exists() and (not path.is_file() or _digest(path.read_bytes()) != _digest(data)):
-            raise InputError(
-                'A restore file conflicts with an existing original. The workspace is preserved.', 409)
-    _normalize_interrupted(state)
-    created = []
-    committed = False
-    try:
-        # Stage every byte before changing the original-file library. The local
-        # stage shares its filesystem, so installing a complete file is atomic.
-        with TemporaryDirectory(prefix='.restore-', dir=store.directory, ignore_cleanup_errors=True) as temporary:
-            staging = Path(temporary)
-            if staging.resolve().parent != Path(store.directory).resolve():
-                raise OSError('Restore staging directory is outside the workspace')
-            for name, data in decoded.items():
-                staged = staging/name
-                staged.parent.mkdir(parents=True, exist_ok=True)
-                with staged.open('xb') as output:
-                    output.write(data)
-                    output.flush()
-                    os.fsync(output.fileno())
-
-            def save(active):
-                if active['revision'] != current['revision']:
-                    raise InputError(
-                        'The workspace changed during restore. Your new saved changes are preserved.', 409)
-                for name, data in decoded.items():
-                    destination = Path(store.directory)/name
-                    if destination.is_symlink() or destination.parent.is_symlink():
-                        raise InputError('A restore file conflicts with an existing original. The workspace is preserved.', 409)
-                    try:
-                        # Hard links install complete staged bytes without
-                        # overwriting a concurrently created destination.
-                        os.link(staging/name, destination)
-                        created.append(destination)
-                    except FileExistsError:
-                        if not destination.is_file() or _digest(destination.read_bytes()) != _digest(data):
-                            raise InputError('A restore file conflicts with an existing original. The workspace is preserved.', 409)
-                active.clear()
-                active.update(state)
-                active['revision'] = current['revision']
-            store.update(save)
-            committed = True
-    except BaseException:
-        # This also handles SQLite serialization/commit failures after install.
-        # Existing originals were never overwritten and are never removed.
-        if not committed:
-            for destination in reversed(created):
-                destination.unlink(missing_ok=True)
-        raise
-    return {'restored': True, 'sources': len(state['sources']), 'originals': len(decoded)}
+    names, size = {}, 0
+    with TemporaryDirectory(prefix='.restore-', dir=store.directory, ignore_cleanup_errors=True) as temporary:
+        staging = Path(temporary)
+        for file in backup['files']:
+            if not isinstance(file, dict) or not _safe(file.get('path')) or file['path'] in names or not isinstance(file.get('data'), str) or not re.fullmatch(r'[a-zA-Z0-9+/]*={0,2}', file['data']):
+                raise InputError('The backup contains an invalid original file.')
+            try:
+                data = base64.b64decode(file['data'], validate=True)
+            except ValueError:
+                raise InputError('The backup contains an invalid original file.')
+            size += len(data)
+            digest = _digest(data)
+            if size > LIMIT or digest != file.get('digest'):
+                raise InputError('The backup contains an incomplete or damaged file.')
+            staged = staging/file['path']
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            with staged.open('xb') as output:
+                output.write(data)
+                output.flush()
+                os.fsync(output.fileno())
+            names[file['path']] = digest
+        return _install_restore(store, current, state, staging, names)
 
 
 def _normalize_interrupted(state):
@@ -356,3 +367,37 @@ class WorkspaceRecovery:
 
     async def restore(self, organizer, backup):
         return await _restore_backup(self.store, organizer, backup)
+
+    def write_archive(self, output):
+        workspace, originals = _snapshot(self.store)
+        with ZipFile(output, 'w', compression=ZIP_DEFLATED, compresslevel=3) as archive:
+            archive.writestr('workspace.json', json.dumps(workspace, ensure_ascii=False).encode())
+            for name, path in originals.items():
+                archive.write(path, name)
+        return workspace['revision']
+
+    def prepare_restore(self):
+        return _empty_for_restore(self.store)
+
+    def restore_archive(self, content, current):
+        try:
+            with ZipFile(content) as archive, TemporaryDirectory(prefix='.restore-', dir=self.store.directory, ignore_cleanup_errors=True) as temporary:
+                staging = Path(temporary)
+                entries = archive.namelist()
+                names = set(entries) - {'workspace.json'}
+                if len(entries) != len(names) + 1 or any(not _safe(name) for name in names):
+                    raise InputError('The cloud backup contains an invalid original file.')
+                state = json.loads(archive.read('workspace.json'))
+                _validate_workspace(state)
+                digests = {}
+                for name in sorted(names):
+                    staged = staging/name
+                    staged.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(name) as source, staged.open('xb') as output:
+                        copyfileobj(source, output)
+                        output.flush()
+                        os.fsync(output.fileno())
+                    digests[name] = _file_digest(staged)
+                return _install_restore(self.store, current, state, staging, digests)
+        except (BadZipFile, KeyError, UnicodeError, json.JSONDecodeError) as error:
+            raise InputError('The cloud backup archive is incomplete or damaged.') from error

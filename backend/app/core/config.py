@@ -17,6 +17,7 @@ class Settings:
 
 def get_settings() -> Settings:
     load_environment_file(REPOSITORY_ROOT / ".env")
+    load_environment_file(REPOSITORY_ROOT / ".local" / "action-cloud-backup.env")
     directory = Path(os.environ.get("ORGANIZER_DIRECTORY") or REPOSITORY_ROOT / ".local" / "organizer").expanduser()
     if not directory.is_absolute():
         directory = REPOSITORY_ROOT / directory
