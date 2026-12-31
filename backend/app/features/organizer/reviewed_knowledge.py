@@ -130,35 +130,74 @@ class ReviewedKnowledge:
             item = next((entry for entry in state["items"] if entry["id"] == item_id), None)
             if item is None:
                 raise InputError("Item not found.", 404)
-            original = copy.deepcopy(item)
-            updated = copy.deepcopy(item)
-            knowledgeFields(updated, patch, state)
-            for key in ("title", "description", "kind", "status", "lane", "parentId", "done", "hidden", "topic", "currentState", "outcome", "motivation", "nextTaskId"):
-                if key in patch:
-                    updated[key] = patch[key]
-            directionFields(updated, patch, state)
-            if not isinstance(updated["title"], str) or not updated["title"].strip() or updated["kind"] not in (*KINDS, "context") or updated["status"] not in ("confirmed", "suggested", "dismissed"):
-                raise InputError("Invalid item details.")
-            _valid_work(updated)
-            if updated["status"] == "confirmed":
-                if updated["kind"] == "context":
-                    raise InputError("Choose a category and add context before keeping this item.")
-                source = next((source for source in state["sources"] if source["id"] == updated.get("sourceId")), None)
-                if original["status"] != "confirmed" and source and source.get("threadId") and not any(thread["id"] == source["threadId"] and thread["status"] == "finished" for thread in state["threads"]):
-                    raise InputError("Finish reflection before approving work.")
-                if updated.get("sourceId") and not evidence_exists(evidence_source(source, updated.get("sourceVersion"))["text"] if source else "", updated["quote"]):
-                    raise InputError("The source transcript changed. Save a new thought from its corrected passage.")
-            if original["status"] == "confirmed" and updated != original:
-                _remember(updated, original)
-            item.update(updated)
-            for parent in state["items"]:
-                if parent["id"] != item_id and parent.get("nextTaskId") == item_id and (updated.get("parentId") != parent["id"] or updated["kind"] != "task" or updated["status"] != "confirmed" or updated["done"]):
-                    if parent["status"] == "confirmed":
-                        _remember(parent)
-                    parent.pop("nextTaskId", None)
+            self._revise_item(state, item, patch)
             validate_relationships(state)
             return item
         return self.store.update(save)
+
+    def review_items(self, item_ids, status):
+        if not isinstance(item_ids, list) or not item_ids or any(not isinstance(item_id, str) or not item_id for item_id in item_ids):
+            raise InputError("Select at least one suggestion to review.")
+        if status not in ("confirmed", "dismissed"):
+            raise InputError("Choose whether to accept or dismiss the selected suggestions.")
+        item_ids = list(dict.fromkeys(item_ids))
+
+        def save(state):
+            by_id = {item["id"]: item for item in state["items"]}
+            for item_id in item_ids:
+                item = by_id.get(item_id)
+                if item is None or item["status"] not in ("suggested", status):
+                    raise InputError("Some selected suggestions have changed. Refresh and try again.", 409)
+                if item["status"] == "suggested":
+                    self._revise_item(state, item, {"status": status})
+            validate_relationships(state)
+            return {"count": len(item_ids)}
+        return self.store.update(save)
+
+    def set_source_review_ignored(self, source_id, ignored):
+        if not isinstance(ignored, bool):
+            raise InputError("Choose whether to ignore or restore this recording.")
+
+        def save(state):
+            source = next((entry for entry in state["sources"] if entry["id"] == source_id), None)
+            if source is None:
+                raise InputError("Source not found.", 404)
+            if ignored:
+                source["reviewIgnored"] = True
+            else:
+                source.pop("reviewIgnored", None)
+            return {"ignored": ignored}
+        return self.store.update(save)
+
+    def _revise_item(self, state, item, patch):
+        original = copy.deepcopy(item)
+        updated = copy.deepcopy(item)
+        knowledgeFields(updated, patch, state)
+        for key in ("title", "description", "kind", "status", "lane", "parentId", "done", "hidden", "topic", "currentState", "outcome", "motivation", "nextTaskId"):
+            if key in patch:
+                updated[key] = patch[key]
+        directionFields(updated, patch, state)
+        if not isinstance(updated["title"], str) or not updated["title"].strip() or updated["kind"] not in (*KINDS, "context") or updated["status"] not in ("confirmed", "suggested", "dismissed"):
+            raise InputError("Invalid item details.")
+        _valid_work(updated)
+        source = next((source for source in state["sources"] if source["id"] == updated.get("sourceId")), None)
+        if original["status"] == "suggested" and updated["status"] != "suggested" and source and source.get("reviewIgnored"):
+            raise InputError("Restore this recording to the review inbox before reviewing its suggestions.", 409)
+        if updated["status"] == "confirmed":
+            if updated["kind"] == "context":
+                raise InputError("Choose a category and add context before keeping this item.")
+            if original["status"] != "confirmed" and source and source.get("threadId") and not any(thread["id"] == source["threadId"] and thread["status"] == "finished" for thread in state["threads"]):
+                raise InputError("Finish reflection before approving work.")
+            if updated.get("sourceId") and not evidence_exists(evidence_source(source, updated.get("sourceVersion"))["text"] if source else "", updated["quote"]):
+                raise InputError("The source transcript changed. Save a new thought from its corrected passage.")
+        if original["status"] == "confirmed" and updated != original:
+            _remember(updated, original)
+        item.update(updated)
+        for parent in state["items"]:
+            if parent["id"] != item["id"] and parent.get("nextTaskId") == item["id"] and (updated.get("parentId") != parent["id"] or updated["kind"] != "task" or updated["status"] != "confirmed" or updated["done"]):
+                if parent["status"] == "confirmed":
+                    _remember(parent)
+                parent.pop("nextTaskId", None)
 
     def create_link(self, origin, target, label, *, goal_reason=None):
         if not all(isinstance(value, str) for value in (origin, target, label)):

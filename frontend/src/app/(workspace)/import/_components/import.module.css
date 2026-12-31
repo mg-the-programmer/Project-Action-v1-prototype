@@ -1,0 +1,61 @@
+.layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 24px 35px;
+}
+
+.layout > aside {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.layout > section {
+  grid-column: 1 / -1;
+}
+
+.layout :global(.oa-batch-status) {
+  margin-top: 0;
+}
+
+.savedSource {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.savedSource :global(.oa-source-row) {
+  border-bottom: 0;
+}
+
+.savedFile {
+  margin-bottom: 6px;
+}
+
+.fileMetadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
+}
+
+.savedSource audio {
+  display: block;
+  margin: 8px 0 0;
+  max-width: 27rem;
+}
+
+@media (max-width: 760px) {
+  .steps {
+    display: none;
+  }
+
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .layout > aside {
+    grid-area: auto;
+  }
+}

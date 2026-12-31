@@ -137,7 +137,8 @@ export function useWorkspaceController() {
   }
   const confirmed =
     state?.items.filter((i) => i.status === "confirmed" && !i.hidden) || [];
-  const proposals = state?.items.filter((i) => i.status === "suggested") || [];
+  const ignoredReviewSources = new Set(state?.sources.filter((source) => source.reviewIgnored).map((source) => source.id));
+  const proposals = state?.items.filter((i) => i.status === "suggested" && !ignoredReviewSources.has(i.sourceId ?? "")) || [];
   const work = confirmed.filter((i) => ["project", "idea"].includes(i.kind));
   const tasks = confirmed.filter((i) => i.kind === "task");
   const sourceById = (id?: string) => state?.sources.find((s) => s.id === id);

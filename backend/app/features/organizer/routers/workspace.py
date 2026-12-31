@@ -33,7 +33,8 @@ async def historical_baseline(request: Request, application: WorkspaceApplicatio
         store.update(lambda s: s.update(baseline={'ready': ready, 'markedAt': now()}))
     state = store.read()
     historical = [s for s in state['sources'] if s['origin'] != 'current']
-    return json_response({**state.get('baseline', {}), 'ready': state.get('baseline', {}).get('ready', False), 'saved': len(historical), 'indexed': sum(s['status'] == 'ready' for s in historical), 'failed': sum(s['status'] in ['failed', 'needs-transcript'] for s in historical), 'processing': sum(s['status'] in ['saved', 'transcribing', 'analyzing'] for s in historical), 'awaitingReview': sum(i['status'] == 'suggested' and any(s['id'] == i.get('sourceId') for s in historical) for i in state['items'])})
+    review_sources = {source['id'] for source in historical if not source.get('reviewIgnored')}
+    return json_response({**state.get('baseline', {}), 'ready': state.get('baseline', {}).get('ready', False), 'saved': len(historical), 'indexed': sum(s['status'] == 'ready' for s in historical), 'failed': sum(s['status'] in ['failed', 'needs-transcript'] for s in historical), 'processing': sum(s['status'] in ['saved', 'transcribing', 'analyzing'] for s in historical), 'awaitingReview': sum(i['status'] == 'suggested' and i.get('sourceId') in review_sources for i in state['items'])})
 
 @router.patch('/preferences', tags=['Workspace'])
 async def preferences(request: Request, application: WorkspaceApplication):

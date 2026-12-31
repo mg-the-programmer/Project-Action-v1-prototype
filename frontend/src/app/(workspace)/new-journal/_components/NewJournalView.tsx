@@ -1,11 +1,17 @@
 "use client";
 
+import { useState } from "react";
 import { call } from "@/shared/lib/organizer-client";
 import { audio } from "@/shared/workspace/presentation";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
+import { JournalFilePicker } from "@/shared/components/JournalFilePicker";
+import styles from "@/shared/styles/journal-intake.module.css";
 
 export function NewJournalView() {
-  const { act, busy, capture, captureForm, captureThread, clearCapture, connectionCard, go, heading, promptedBy, recorded, recordedUrl, recorder, recording, setCaptureThread, setError, setPromptedBy, setRecorded, sourceButton, sourceById, sourceRow, startRecording, state } = useWorkspaceContext();
+  const {
+    act, busy, captureThread, clearCapture, connectionCard, go, heading,
+    setCaptureThread, setPromptedBy, sourceButton, sourceById, sourceRow, state,
+  } = useWorkspaceContext();
 
     const thread = state!.threads.find((t) => t.id === captureThread);
     const sources = state!.sources.filter((s) => s.threadId === captureThread);
@@ -16,10 +22,10 @@ export function NewJournalView() {
       ["saved", "transcribing", "analyzing"].includes(s.status),
     );
     return (
-      <>
+      <div className={styles.intake}>
         {heading(
-          "Think it through, with your past beside you.",
-          "Capture the thought → hear from your buddy → add a follow-up → finish & organize.",
+          "New journal",
+          "Record, write, or upload a thought to start or continue a reflection.",
         )}
         <div className="oa-thread-picker">
           <label>
@@ -49,6 +55,9 @@ export function NewJournalView() {
         </div>
         <div className="oa-reflection-layout">
           <section>
+            {(!thread || thread.status === "reflecting") && (
+              <NewJournalForm hasSources={sources.length > 0} />
+            )}
             {sources.map((s, index) => (
               <article className="oa-current-source" key={s.id}>
                 <p className="oa-eyebrow">Reflection journal {index + 1}</p>
@@ -72,79 +81,6 @@ export function NewJournalView() {
                 )}
               </article>
             ))}
-            {(!thread || thread.status === "reflecting") && (
-              <form
-                ref={captureForm}
-                className="oa-panel"
-                onSubmit={(e) =>
-                  void capture(e, "current").catch((e) => setError(e.message))
-                }
-              >
-                <h2>
-                  {sources.length
-                    ? "Add your next thought."
-                    : "What’s on your mind?"}
-                </h2>
-                <label>
-                  Journal title
-                  <input name="title" placeholder="Give this moment a name" />
-                </label>
-                <label>Earlier moment that prompted this journal<select value={promptedBy} onChange={(event) => { setPromptedBy(event.target.value); const url = new URL(location.href); if (event.target.value) url.searchParams.set("promptedBy", event.target.value); else url.searchParams.delete("promptedBy"); history.replaceState(null, "", url); }}><option value="">No particular moment</option>{state!.sources.filter((source) => source.origin !== "current" || source.threadId === captureThread || state!.threads.find((entry) => entry.id === source.threadId)?.status === "finished").map((source) => <option key={source.id} value={source.id}>{source.title}</option>)}</select></label>
-                {promptedBy && sourceButton(promptedBy, "Revisit the prompting journal")}
-                <label>
-                  Upload a journal
-                  <input
-                    type="file"
-                    name="files"
-                    accept=".txt,.md,.json,.m4a,.mp3,.mp4,.wav,.webm,.ogg,.flac"
-                  />
-                </label>
-                <p className="oa-muted">
-                  Or write a reflection. Text entered with an audio file is used
-                  as its transcript. Text entered without a file becomes a
-                  written journal.
-                </p>
-                <label>
-                  Your words
-                  <textarea
-                    name="text"
-                    rows={7}
-                    placeholder="Write in your own language. Keep the thought as it is."
-                  />
-                </label>
-                <div className="oa-actions">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      recording
-                        ? recorder.current?.stop()
-                        : void startRecording()
-                    }
-                  >
-                    {recording ? "Stop recording" : "Record journal"}
-                  </button>
-                  {recorded && (
-                    <>
-                      <span className="oa-badge">
-                        Recording ready to upload
-                      </span>
-                      <button type="button" onClick={() => setRecorded(null)}>
-                        Clear recording
-                      </button>
-                    </>
-                  )}
-                </div>
-                {recorded && <audio controls src={recordedUrl} />}
-                <button className="oa-primary" disabled={busy || recording}>
-                  {busy
-                    ? "Saving…"
-                    : sources.length
-                      ? "Save follow-up & find context"
-                      : "Save journal & find context"}
-                </button>
-              </form>
-            )}
             {thread && sources.length > 0 && (
               <div className="oa-finish">
                 <p>No tasks are created while you are reflecting.</p>
@@ -236,7 +172,89 @@ export function NewJournalView() {
             </p>
           </aside>
         </div>
-      </>
+      </div>
     );
 
+}
+
+function NewJournalForm({ hasSources }: { hasSources: boolean }) {
+  const {
+    busy, capture, captureForm, captureThread, promptedBy, recorded, recordedUrl,
+    recorder, recording, setError, setPromptedBy, setRecorded, sourceButton,
+    startRecording, state,
+  } = useWorkspaceContext();
+  const [selectedCount, setSelectedCount] = useState(0);
+
+  return (
+    <form
+      ref={captureForm}
+      className="oa-panel"
+      onSubmit={(e) =>
+        void capture(e, "current").catch((e) => setError(e.message))
+      }
+    >
+      <h2>{hasSources ? "Add your next thought." : "What’s on your mind?"}</h2>
+      <div className="oa-actions">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            recording
+              ? recorder.current?.stop()
+              : void startRecording()
+          }
+        >
+          {recording ? "Stop recording" : "Record journal"}
+        </button>
+        {recorded && (
+          <>
+            <span className="oa-badge">
+              Recording ready to upload
+            </span>
+            <button type="button" onClick={() => setRecorded(null)}>
+              Clear recording
+            </button>
+          </>
+        )}
+      </div>
+      {recorded && <audio controls src={recordedUrl} />}
+      <label>
+        Journal title
+        <input name="title" placeholder="Give this moment a name" />
+      </label>
+      <label>Earlier moment that prompted this journal<select value={promptedBy} onChange={(event) => { setPromptedBy(event.target.value); const url = new URL(location.href); if (event.target.value) url.searchParams.set("promptedBy", event.target.value); else url.searchParams.delete("promptedBy"); history.replaceState(null, "", url); }}><option value="">No particular moment</option>{state!.sources.filter((source) => source.origin !== "current" || source.threadId === captureThread || state!.threads.find((entry) => entry.id === source.threadId)?.status === "finished").map((source) => <option key={source.id} value={source.id}>{source.title}</option>)}</select></label>
+      {promptedBy && sourceButton(promptedBy, "Revisit the prompting journal")}
+      <JournalFilePicker
+        label="Upload journal files"
+        describedBy="journal-upload-help"
+        disabled={busy}
+        onCountChange={setSelectedCount}
+      />
+      <p className="oa-muted" id="journal-upload-help">
+        Select up to 30 files at once, up to 50 MB total. Leave Your
+        words blank for multiple files.
+      </p>
+      <label>
+        Your words
+        <textarea
+          name="text"
+          rows={7}
+          placeholder="Write in your own language. Keep the thought as it is."
+          aria-describedby="journal-text-help"
+        />
+      </label>
+      <p className="oa-muted" id="journal-text-help">
+        Write a reflection on its own, or add a transcript for one audio recording.
+      </p>
+      <button className="oa-primary" disabled={busy || recording}>
+        {busy
+          ? "Saving…"
+          : selectedCount > 1
+            ? `Save ${selectedCount} files & find context`
+            : hasSources
+              ? "Save follow-up & find context"
+              : "Save journal & find context"}
+      </button>
+    </form>
+  );
 }

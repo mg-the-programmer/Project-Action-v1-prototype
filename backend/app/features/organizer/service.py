@@ -188,6 +188,7 @@ class Organizer:
                             "This existing recording has different or no saved transcript original. Open the existing recording and add or correct its transcript there; your new selection has not been saved.", 409)
         batch = {"id": str(uuid4()), "title": (title or "Historical import").strip(
         ), "createdAt": now(), "sourceIds": []} if mode == "historical" else None
+        batch_file_sources = {}
         result = {"sources": [], "duplicates": 0}
         if batch:
             result["batchId"] = batch["id"]
@@ -266,7 +267,15 @@ class Organizer:
             result["sources"].append(source)
             if batch:
                 batch["sourceIds"].append(source["id"])
+                batch_file_sources[id(file)] = source["id"]
+                if file.name in companions:
+                    batch_file_sources[id(companions[file.name])] = source["id"]
         if batch:
+            batch["files"] = [
+                {"name": file.name, "size": len(file.data), "sourceId": batch_file_sources[id(file)],
+                 "hasAudio": Path(file.name).suffix.lower() in AUDIO}
+                for file in inputs
+            ]
             self.store.update(lambda s: s["batches"].append(batch))
         for source in result["sources"]:
             if source["status"] == "saved":

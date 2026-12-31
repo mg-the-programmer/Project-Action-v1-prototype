@@ -1,0 +1,43 @@
+.selectedFiles {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px;
+  max-block-size: 17rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+
+.selectedFiles li {
+  padding: 8px 0;
+}
+
+.fileRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.selectedFiles li + li {
+  border-top: 1px solid var(--line);
+}
+
+.fileName {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fileName span,
+.fileName small {
+  display: block;
+}
+
+.selectedFiles button {
+  flex-shrink: 0;
+}
+
+.selectedFiles audio {
+  display: block;
+  margin: 8px 0 0;
+}

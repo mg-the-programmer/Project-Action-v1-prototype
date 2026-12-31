@@ -15,6 +15,18 @@ async def create_item(request: Request, application: WorkspaceApplication):
 async def edit_item(item_id: str, request: Request, application: WorkspaceApplication):
     return json_response(application.organizer.editItem(item_id, await object_body(request)))
 
+@router.post('/items/review', tags=['Knowledge'])
+async def review_items(request: Request, application: WorkspaceApplication):
+    body = await object_body(request)
+    return json_response(ReviewedKnowledge(application.store).review_items(body.get('itemIds'), body.get('status')))
+
+
+@router.patch('/sources/{source_id}/review', tags=['Knowledge'])
+async def set_source_review(request: Request, source_id: str, application: WorkspaceApplication):
+    body = await object_body(request)
+    return json_response(ReviewedKnowledge(application.store).set_source_review_ignored(source_id, body.get('ignored')))
+
+
 @router.post('/topics', tags=['Knowledge'], status_code=201)
 async def create_topic(request: Request, application: WorkspaceApplication):
     return json_response(application.knowledge.saveTopic(await object_body(request)), 201)

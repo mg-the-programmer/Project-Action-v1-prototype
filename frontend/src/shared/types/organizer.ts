@@ -38,6 +38,7 @@ export type Source = {
   recordedAt?: string;
   notionLastEditedAt?: string;
   notionLastSyncedAt?: string;
+  reviewIgnored?: boolean;
   audioFile?: string;
   audioType?: string;
   originalFile?: string;
@@ -128,11 +129,18 @@ export type Thread = {
   busy?: boolean;
   memoryCoverage?: {method:string;error?:string};
 };
+export type BatchFile = {
+  name: string;
+  size: number | null;
+  sourceId: string;
+  hasAudio: boolean;
+};
 export type Batch = {
   id: string;
   title: string;
   createdAt: string;
   sourceIds: string[];
+  files?: BatchFile[];
 };
 export type Recreation = { id: string; momentId: string; scenario: string; prompt: string; createdAt: string; status: "generating" | "ready" | "failed"; error?: string; file?: string; mimeType?: string };
 export const homeSections = ["attention", "work", "recent", "learnings"] as const;

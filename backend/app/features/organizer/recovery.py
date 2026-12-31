@@ -152,6 +152,8 @@ def _validate_workspace(state):
         'sourceVersion', 1) or any(v['version'] == version for v in source.get('versions', [])))
     for source in state['sources']:
         capture(source)
+        if 'reviewIgnored' in source and not isinstance(source['reviewIgnored'], bool):
+            invalid()
         if 'additionalNotes' in source:
             notes = source['additionalNotes']
             if not isinstance(notes, list):
@@ -235,6 +237,15 @@ def _validate_workspace(state):
     for batch in state['batches']:
         if not string(batch.get('title')) or not date(batch.get('createdAt')) or not isinstance(batch.get('sourceIds'), list) or any(id not in source_by for id in batch['sourceIds']):
             invalid()
+        if 'files' in batch:
+            if not isinstance(batch['files'], list):
+                invalid()
+            for file in batch['files']:
+                if (not isinstance(file, dict) or not string(file.get('name'))
+                        or not integer(file.get('size')) or file['size'] < 0
+                        or file.get('sourceId') not in batch['sourceIds']
+                        or not isinstance(file.get('hasAudio'), bool)):
+                    invalid()
     for recreation in state.get('recreations', []):
         if item_by.get(recreation.get('momentId'), {}).get('kind') != 'happy' or recreation.get('status') not in ['generating', 'ready', 'failed'] or not all(string(recreation.get(k)) for k in ['scenario', 'prompt']) or not date(recreation.get('createdAt')) or recreation['status'] == 'ready' and not all(string(recreation.get(k)) for k in ['file', 'mimeType']):
             invalid()

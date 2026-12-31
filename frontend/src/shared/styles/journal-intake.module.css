@@ -1,0 +1,29 @@
+.intake :global(.oa-panel + .oa-current-source) {
+  margin-top: 24px;
+}
+
+@media (max-width: 760px) {
+  .intake :global(.oa-heading) {
+    margin-bottom: 18px;
+  }
+
+  .intake :global(.oa-heading .oa-eyebrow) {
+    display: none;
+  }
+
+  .intake :global(.oa-panel) {
+    padding: 16px;
+  }
+
+  .intake :is(input:not([type="checkbox"]), select, textarea) {
+    font-size: 16px;
+  }
+
+  .intake :is(button, input:not([type="checkbox"]), select) {
+    min-height: 44px;
+  }
+
+  .intake :global(.oa-panel > .oa-primary) {
+    width: 100%;
+  }
+}

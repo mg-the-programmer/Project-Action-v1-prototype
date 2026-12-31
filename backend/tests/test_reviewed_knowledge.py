@@ -6,7 +6,7 @@ import pytest
 
 from backend.app.features.organizer.runtime import create_application
 from backend.tests.test_organizer_parity import LocalProviders, NoTransport
-from backend.tests.test_organizer_parity import journey, saved, workspace
+from backend.tests.test_organizer_parity import journey, saved, workspace, written
 
 
 def test_connection_decision_wording_comment_and_history_are_one_saved_edit(tmp_path):
@@ -131,4 +131,59 @@ def test_project_cannot_silently_accept_itself_as_its_next_task(tmp_path):
         before = await workspace(client)
         await saved(client, "items/" + project["id"], {"nextTaskId": project["id"]}, "PATCH", 400)
         assert await workspace(client) == before
+    journey(tmp_path, behavior)
+
+
+def test_bulk_review_validates_all_suggestions_before_saving(tmp_path):
+    async def behavior(client, application):
+        def suggestion(kind, title):
+            return {"kind": kind, "title": title, "status": "suggested"}
+
+        first = await saved(client, "items", suggestion("idea", "Map the orchard"))
+        second = await saved(client, "items", suggestion("learning", "Water the young trees"))
+        task = await saved(client, "items", suggestion("task", "Draw the map"))
+        rejected = await saved(client, "items", suggestion("learning", "Unrelated journal entry"))
+        path = "items/review"
+        before = await workspace(client)
+        await saved(client, path, {"itemIds": [first["id"], task["id"]], "status": "confirmed"}, status=400)
+        await saved(client, path, {"itemIds": [first["id"], "stale"], "status": "dismissed"}, status=409)
+        assert await workspace(client) == before
+        accepted = {"itemIds": [first["id"], second["id"], first["id"]], "status": "confirmed"}
+        assert await saved(client, path, accepted, status=200) == {"count": 2}
+        assert (await workspace(client))["revision"] == before["revision"] + 1
+        # Retrying the same decision cannot turn an accepted suggestion into a dismissal.
+        assert await saved(client, path, accepted, status=200) == {"count": 2}
+        await saved(client, path, {"itemIds": [task["id"], first["id"]], "status": "dismissed"}, status=409)
+        await saved(client, path, {"itemIds": [task["id"], rejected["id"]], "status": "dismissed"}, status=200)
+        assert {item["id"]: item["status"] for item in (await workspace(client))["items"]} == {
+            first["id"]: "confirmed", second["id"]: "confirmed", task["id"]: "dismissed", rejected["id"]: "dismissed",
+        }
+    journey(tmp_path, behavior)
+
+
+def test_ignore_source_persists_and_restores_pending_reviews(tmp_path):
+    async def behavior(client, application):
+        quote = "The orchard will need regular watering."
+        source = await written(client, application, quote)
+        payload = {"kind": "learning", "sourceId": source["id"], "quote": quote}
+        existing = await saved(client, "items", payload | {"title": "Watering reminder"})
+        pending = await saved(client, "items", payload | {"title": "Review the watering plan", "status": "suggested"})
+        source = (await workspace(client))["sources"][0]
+        path = f"sources/{source['id']}/review"
+        await saved(client, path, {"ignored": "yes"}, "PATCH", 400)
+        await saved(client, path, {"ignored": True}, "PATCH", 200)
+        later = await saved(client, "items", payload | {"title": "Try a schedule", "status": "suggested"})
+        ignored = await workspace(client)
+        assert ignored["sources"][0] == source | {"reviewIgnored": True}
+        assert (await client.get("/api/baseline")).json()["awaitingReview"] == 0
+        await saved(client, f"items/{pending['id']}", {"status": "confirmed"}, "PATCH", 409)
+        await saved(client, "items/review", {"itemIds": [pending["id"], later["id"]], "status": "dismissed"}, status=409)
+        assert await workspace(client) == ignored
+        backup = (await client.get("/api/backup")).json()
+        assert backup["workspace"]["sources"][0]["reviewIgnored"] is True
+        await saved(client, path, {"ignored": False}, "PATCH", 200)
+        restored = await workspace(client)
+        assert restored["sources"][0] == source
+        assert restored["items"] == [existing, pending, later]
+        assert (await client.get("/api/baseline")).json()["awaitingReview"] == 2
     journey(tmp_path, behavior)
