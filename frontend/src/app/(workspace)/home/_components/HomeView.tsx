@@ -1,6 +1,7 @@
 "use client";
 
 import { call } from "@/shared/lib/organizer-client";
+import { ConnectionTreePanel } from "@/shared/workspace/components/ConnectionTree";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
 import { HomeToday } from "./HomeToday";
 import { HomeTodos } from "./HomeTodos";
@@ -22,6 +23,7 @@ export function HomeView() {
       </header>
 
       <HomeToday />
+      <ConnectionTreePanel scope="home" />
 
       <div className={styles.columns}>
         <div className={styles.work}>

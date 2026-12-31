@@ -1,8 +1,9 @@
 "use client";
 
+import { PassageAudio } from "@/shared/components/PassageAudio";
 import { call, type Item } from "@/shared/lib/organizer-client";
 import { passageStart } from "@/shared/types/organizer";
-import { labels, date, statusLabel, audio } from "../presentation";
+import { labels, date, statusLabel } from "../presentation";
 import { useWorkspaceContext } from "../WorkspaceContext";
 import { CaptureOrigin } from "@/shared/components/CaptureOrigin";
 
@@ -27,7 +28,7 @@ export function ItemCard({ i }: { i: Item }) {
         {i.kind === "goal" && <><p className="oa-muted">Direction · {i.directionType || "goal"}</p>{i.currentState && <p><strong>Current state:</strong> {i.currentState}</p>}{i.outcome && <p><strong>Desired outcome:</strong> {i.outcome}</p>}{i.finishCriteria && <p><strong>Finished when:</strong> {i.finishCriteria}</p>}</>}
         {i.kind === "belief" && <p className="oa-muted">{i.personaType || "belief"} · {i.theme || "No theme chosen"} · Event date {i.eventDate || "unknown"}</p>}
         {!!i.directionIds?.length && <p>Related Direction: {i.directionIds.map((id) => state!.items.find((entry) => entry.id === id)?.title).filter(Boolean).join(" · ")}</p>}
-        {evidence?.audioFile && <><p className="oa-muted">{cueStart === undefined ? "No verified passage offset; play the complete source." : "Replay this passage with preceding context."}</p><audio controls src={audio(evidence, cueStart)} /></>}
+        {evidence?.audioFile && <><p className="oa-muted">{cueStart === undefined ? "No verified passage offset; play the complete source." : "Replay this passage."}</p><PassageAudio source={evidence} start={cueStart} /></>}
         <div className="oa-actions">
           {sourceButton(i.sourceId, "Read original source", i.sourceVersion)}
           <button className="oa-text" onClick={() => setModal(i)}>

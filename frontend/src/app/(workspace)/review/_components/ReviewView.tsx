@@ -1,7 +1,8 @@
 "use client";
 
+import { PassageAudio } from "@/shared/components/PassageAudio";
 import { call } from "@/shared/lib/organizer-client";
-import { labels, audio } from "@/shared/workspace/presentation";
+import { labels } from "@/shared/workspace/presentation";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
 import { CaptureOrigin } from "@/shared/components/CaptureOrigin";
 
@@ -81,12 +82,14 @@ export function ReviewView() {
                 <p>{i.description}</p>
                 <CaptureOrigin provenance={i.provenance} />
                 <blockquote>{i.quote}</blockquote>
-                {sourceButton(i.sourceId)}
+                <div className="oa-actions">
+                  {sourceButton(i.sourceId)}
+                  {sourceById(i.sourceId)?.audioFile && i.start !== undefined && Number.isFinite(i.start) && i.start >= 0 && (
+                    <span className="oa-muted">Starts at {Math.floor(i.start / 60)}:{String(Math.floor(i.start % 60)).padStart(2, "0")}</span>
+                  )}
+                </div>
                 {sourceById(i.sourceId)?.audioFile && (
-                  <audio
-                    controls
-                    src={audio(sourceById(i.sourceId)!, i.start)}
-                  />
+                  <PassageAudio source={sourceById(i.sourceId)!} start={i.start} />
                 )}
                 <div className="oa-actions">
                   <button className="oa-primary" onClick={() => setModal(i)}>

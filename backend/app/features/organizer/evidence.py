@@ -1,4 +1,5 @@
 """Original passage identities and version-aware evidence checks."""
+import math
 import re
 
 
@@ -10,11 +11,22 @@ def evidence_exists(text, quote):
     return isinstance(quote, str) and bool(quote.strip()) and normalized(quote).strip() in normalized(text)
 
 
+def valid_word_starts(segment):
+    starts = segment.get("wordStarts")
+    end = segment.get("end")
+    return (isinstance(starts, list) and len(starts) == len(segment["text"].split()) > 0
+            and starts[0] == segment["start"]
+            and all(type(at) in (int, float) and math.isfinite(at) and (end is None or at <= end)
+                    for at in starts)
+            and all(a <= b for a, b in zip(starts, starts[1:])))
+
+
 def passage_start(source, quote):
     if not evidence_exists(source.get("text", ""), quote):
         return None
     text, cursor = normalized(source["text"]), 0
-    start = text.index(normalized(quote).strip())
+    quote = normalized(quote).strip()
+    start = text.index(quote)
     for segment in source.get("segments", []):
         passage = normalized(segment.get("text", "")).strip()
         at = segment.get("start")
@@ -23,7 +35,11 @@ def passage_start(source, quote):
         offset = text.find(passage, cursor)
         if offset < 0:
             continue
-        if offset <= start < offset + len(passage) or start <= offset < start + len(quote.strip()):
+        if offset <= start < offset + len(passage):
+            if valid_word_starts(segment):
+                return segment["wordStarts"][passage.count(" ", 0, start - offset)]
+            return at
+        if start < offset < start + len(quote):
             return at
         cursor = offset + len(passage)
 

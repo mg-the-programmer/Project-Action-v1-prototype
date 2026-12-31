@@ -123,6 +123,17 @@ def eligible_sources(state):
     return result
 
 
+def _without_word_times(source):
+    # Keep word timings out of model prompts while preserving the saved evidence.
+    result = dict(source)
+    if "segments" in source:
+        result["segments"] = [{k: v for k, v in segment.items() if k != "wordStarts"}
+                              for segment in source["segments"]]
+    if "versions" in source:
+        result["versions"] = [_without_word_times(v) for v in source["versions"]]
+    return result
+
+
 def _digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
@@ -194,6 +205,8 @@ class PreparedEvidence:
                 citation["sourceId"] = source_id
                 if source_id in self._audio_ids:
                     citation["audio"] = f"/api/sources/{source_id}/audio"
+                    if item.get("start") is not None:
+                        citation["startSeconds"] = item["start"]
             citations.append(citation)
         for source in self.sources:
             citation = {"id": source["id"], "sourceId": source["id"], "title": source["title"],
@@ -201,7 +214,7 @@ class PreparedEvidence:
             if source.get("audioFile"):
                 citation["audio"] = f"/api/sources/{source['id']}/audio"
             citations.append(citation)
-        return {"items": self.items, "sources": self.sources, "direction": self._direction,
+        return {"items": self.items, "sources": [_without_word_times(s) for s in self.sources], "direction": self._direction,
                 "citations": citations, "coverage": self.coverage}
 
     def accept_analysis(self, raw, state, mode):
@@ -307,7 +320,8 @@ class AssistanceEvidence:
         sources = list({s["id"]: s for s in [*recalled, *prompted, *cited]}.values())
         error = recall.get("error") or selected.get("error")
         coverage = {"method": recall["method"], **({"error": error} if error else {})}
-        return self._prepared(latest, safe_current, sources, [*achievements, *[i for i in confirmed if i["kind"] != "achievement"]], coverage)
+        return self._prepared(latest, [_without_word_times(s) for s in safe_current],
+                              [_without_word_times(s) for s in sources], [*achievements, *[i for i in confirmed if i["kind"] != "achievement"]], coverage)
 
 
 def validate_analysis(raw, current, context, state, mode, supplied_knowledge=None):

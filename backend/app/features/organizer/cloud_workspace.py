@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
+from concurrent.futures import Future
 from copy import deepcopy
 import gzip
 import hashlib
 import hmac
 import json
-from threading import RLock
+from threading import Lock, RLock
 from uuid import uuid4
 
 import httpx
@@ -22,6 +24,7 @@ from .recovery import _referenced_files
 from .store import default_preferences
 
 ORIGINAL_PART_SIZE = 5 * 1024 * 1024
+AUDIO_CACHE_PARTS = 8  # Up to 40 MiB of decrypted audio in memory.
 
 
 class CloudOriginals:
@@ -31,6 +34,9 @@ class CloudOriginals:
                                info=b'project-action/live-original-names/v1').derive(key)
         self.saved = {}
         self.pending = {}
+        self._audio_parts: OrderedDict[str, bytes] = OrderedDict()
+        self._audio_downloads: dict[str, Future[bytes]] = {}
+        self._audio_lock = Lock()
 
     def names(self):
         with self.workspace.lock:
@@ -50,22 +56,59 @@ class CloudOriginals:
         return self._entry(name)['bytes']
 
     def read(self, name, offset=0, length=None):
-        return self.read_entry(self._entry(name), offset, length)
+        return self.read_entry(self._entry(name), offset, length, cache_audio=name.startswith('audio/'))
 
-    def read_entry(self, entry, offset=0, length=None):
+    def read_entry(self, entry, offset=0, length=None, *, cache_audio=False):
         end = entry['bytes'] if length is None else min(entry['bytes'], offset + length)
         if end <= offset:
             return b''
         content = bytearray()
         for index in range(offset // ORIGINAL_PART_SIZE, (end - 1) // ORIGINAL_PART_SIZE + 1):
             path = self._path(entry['id'], index)
-            response = self.workspace.request('GET', f'storage/v1/object/authenticated/{self.workspace.bucket}/{path}')
-            chunk = open_payload(self.workspace.cipher, path, response.content)
             start = index * ORIGINAL_PART_SIZE
-            if len(chunk) != min(entry['bytes'] - start, ORIGINAL_PART_SIZE):
-                raise InputError('An encrypted original is incomplete in Supabase.', 502)
+            size = min(entry['bytes'] - start, ORIGINAL_PART_SIZE)
+            chunk = self._audio_part(path, size) if cache_audio else self._download_part(path, size)
             content.extend(chunk[max(0, offset-start):end-start])
         return bytes(content)
+
+    def _download_part(self, path, size):
+        response = self.workspace.request('GET', f'storage/v1/object/authenticated/{self.workspace.bucket}/{path}')
+        chunk = open_payload(self.workspace.cipher, path, response.content)
+        if len(chunk) != size:
+            raise InputError('An encrypted original is incomplete in Supabase.', 502)
+        return chunk
+
+    def _audio_part(self, path, size):
+        # Paths are derived from the original's content. Separate browser range
+        # requests for the same part can share one download and decryption.
+        with self._audio_lock:
+            if path in self._audio_parts:
+                self._audio_parts.move_to_end(path)
+                return self._audio_parts[path]
+            download = self._audio_downloads.get(path)
+            if download is None:
+                download = self._audio_downloads[path] = Future()
+                fetch = True
+            else:
+                fetch = False
+        if not fetch:
+            return download.result()
+
+        try:
+            chunk = self._download_part(path, size)
+            with self._audio_lock:
+                self._audio_parts[path] = chunk
+                if len(self._audio_parts) > AUDIO_CACHE_PARTS:
+                    self._audio_parts.popitem(last=False)
+        except BaseException as error:
+            download.set_exception(error)
+            raise
+        else:
+            download.set_result(chunk)
+            return chunk
+        finally:
+            with self._audio_lock:
+                del self._audio_downloads[path]
 
     def _path(self, identifier, index):
         return f'live-originals/v1/{identifier}/{index}.enc'

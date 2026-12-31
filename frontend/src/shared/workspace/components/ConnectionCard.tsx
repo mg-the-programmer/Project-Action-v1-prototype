@@ -1,8 +1,9 @@
 "use client";
 
+import { PassageAudio } from "@/shared/components/PassageAudio";
 import { call, type Connection } from "@/shared/lib/organizer-client";
 import { passageStart } from "@/shared/types/organizer";
-import { labels, date, statusLabel, audio } from "../presentation";
+import { labels, date, statusLabel } from "../presentation";
 import { useWorkspaceContext } from "../WorkspaceContext";
 
 export function ConnectionCard({ l }: { l: Connection }) {
@@ -14,6 +15,7 @@ export function ConnectionCard({ l }: { l: Connection }) {
     const version = l.toVersion || toItem?.sourceVersion;
     const snapshot = toOriginal?.versions?.find((entry) => entry.version === version);
     const to = toOriginal && snapshot ? { ...toOriginal, text: snapshot.text, segments: snapshot.segments } : toOriginal;
+    const start = to && l.toQuote ? passageStart(to, l.toQuote) : undefined;
     return (
       <article className="oa-recall" key={l.id}>
         <div className="oa-eyebrow">
@@ -30,11 +32,11 @@ export function ConnectionCard({ l }: { l: Connection }) {
         {to?.audioFile && (
           <div>
             <p className="oa-muted">
-              {passageStart(to, l.toQuote) !== undefined
-                ? "Listen around this moment"
+              {start !== undefined
+                ? "Listen from this moment"
                 : "Listen to the original journal"}
             </p>
-            <audio controls src={audio(to, passageStart(to, l.toQuote))} />
+            <PassageAudio source={to} start={start} />
           </div>
         )}
         <div className="oa-actions">

@@ -160,18 +160,35 @@ class ReviewedKnowledge:
             return item
         return self.store.update(save)
 
-    def create_link(self, origin, target, label):
+    def create_link(self, origin, target, label, *, goal_reason=None):
         if not all(isinstance(value, str) for value in (origin, target, label)):
             raise InputError("Choose saved thoughts and a relationship label.")
+        reason = None
+        if goal_reason is not None:
+            if not isinstance(goal_reason, str) or not goal_reason.strip() or len(goal_reason) > 20000:
+                raise InputError("Explain why this relationship matters.")
+            reason = goal_reason.strip()
 
         def save(state):
+            if reason is not None and not any(
+                item["id"] == origin and item["kind"] == "goal"
+                and (item.get("directionType") or "goal") == "goal"
+                and item["status"] == "confirmed" and not item.get("hidden")
+                for item in state["items"]
+            ):
+                raise InputError("Choose a confirmed goal for this decision.")
             available = {source["id"] for source in state["sources"]} | {item["id"] for item in state["items"] if item["status"] == "confirmed"} | {topic["id"] for topic in state.get("topics", [])}
             if origin == target or origin not in available or target not in available or not label.strip():
                 raise InputError("Choose two different saved thoughts and describe the connection.")
             prior = next((link for link in state["links"] if {link["from"], link["to"]} == {origin, target}), None)
             if prior:
+                if reason is not None and (
+                    prior["status"] != "confirmed" or prior["from"] != origin
+                    or prior["label"] != label or prior["reason"] != reason
+                ):
+                    raise InputError("These records already have a connection. Open it to edit its wording or reason.", 409)
                 return prior
-            link = {"id": str(uuid4()), "from": origin, "to": target, "origin": "user", "label": label, "reason": "Connected by you.", "fromQuote": "", "toQuote": "", "status": "confirmed", "comments": []}
+            link = {"id": str(uuid4()), "from": origin, "to": target, "origin": "user", "label": label, "reason": reason or "Connected by you.", "fromQuote": "", "toQuote": "", "status": "confirmed", "comments": []}
             state["links"].append(link)
             return link
         return self.store.update(save)

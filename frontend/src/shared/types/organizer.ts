@@ -15,7 +15,7 @@ export const kinds = [
 ] as const;
 export type Kind = (typeof kinds)[number];
 export type Lane = "Now" | "Next" | "Later";
-export type Segment = { text: string; start: number; end?: number };
+export type Segment = { text: string; start: number; end?: number; wordStarts?: number[] };
 export type CaptureProvenance = { client?: string; chat_id?: string; chat_title?: string; source_urls?: string[] };
 export type JournalNote = { id: string; text: string; at: string; updatedAt?: string; provenance?: CaptureProvenance; history?: { text: string; at: string }[] };
 export type Source = {
@@ -193,12 +193,13 @@ export function evidenceExists(text: string, quote: string) {
   );
 }
 export function passageStart(
-  source: Source,
+  source: Pick<Source, "text" | "segments">,
   quote: string,
 ): number | undefined {
   if (!evidenceExists(source.text, quote)) return;
   const text = source.text.replace(/\s+/gu, " ");
-  const start = text.indexOf(quote.replace(/\s+/gu, " ").trim());
+  const normalizedQuote = quote.replace(/\s+/gu, " ").trim();
+  const start = text.indexOf(normalizedQuote);
   let cursor = 0;
   for (const segment of source.segments) {
     const passage = segment.text.replace(/\s+/gu, " ").trim();
@@ -206,9 +207,12 @@ export function passageStart(
       continue;
     const offset = text.indexOf(passage, cursor);
     if (offset < 0) continue;
-    if (offset <= start && offset + passage.length > start)
-      return segment.start;
-    if (offset >= start && offset < start + quote.trim().length)
+    if (offset <= start && offset + passage.length > start) {
+      // Older recordings only have a timestamp for the whole segment.
+      const wordIndex = passage.slice(0, start - offset).split(" ").length - 1;
+      return segment.wordStarts?.[wordIndex] ?? segment.start;
+    }
+    if (offset > start && offset < start + normalizedQuote.length)
       return segment.start;
     cursor = offset + passage.length;
   }

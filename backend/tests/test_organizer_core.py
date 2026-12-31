@@ -213,7 +213,7 @@ def test_scribe_uses_elevenlabs_key_and_outbound_m4a_without_mutating_bytes():
         assert b"scribe_v2" in body and b"timestamps_granularity" in body and b"unused" not in body
         assert original.name == "original.mp4" and original.data == data
         assert result["text"] == "Tamil தமிழ்"
-        assert result["segments"] == [{"text": "Tamil தமிழ்", "start": 0, "end": 2}]
+        assert result["segments"] == [{"text": "Tamil தமிழ்", "start": 0, "end": 2, "wordStarts": [0, 1]}]
     asyncio.run(run())
 
 
@@ -254,6 +254,28 @@ def test_scribe_timestamps_locate_bilingual_passages_across_pauses():
     assert passage_start(source, "Workshop simulation.") == 5
     assert passage_start(source, "தமிழ். Workshop") == 0
     assert [s["start"] for s in source["segments"]] == [0, 5]
+
+
+def test_passage_start_uses_preserved_word_times_and_falls_back_for_legacy_segments():
+    from backend.app.features.organizer.evidence import passage_start
+    from backend.app.features.organizer.providers import clean_segments
+    from backend.shared.transcription import normalize_transcript
+
+    source = normalize_transcript({"text": "முன்பு deep down\nபண்ணி பார்த்தா", "words": [
+        {"text": "முன்பு", "start": 230, "end": 231},
+        {"text": "deep", "start": 231.58, "end": 231.89},
+        {"text": "down", "start": 231.89, "end": 232.1},
+        {"text": "பண்ணி", "start": 234, "end": 234.3},
+        {"text": "பார்த்தா", "start": 234.3, "end": 235}]}, include_word_starts=True)
+    source["segments"] = clean_segments(source["segments"])
+    assert passage_start(source, "deep  down பண்ணி") == 231.58
+    assert passage_start(source, "பார்த்தா") == 234.3
+    assert passage_start(source, "missing") is None
+    for invalid in ([230], [230, 235, 235], [230, 231.89, 231.58], [230, True, 231.89]):
+        source["segments"][0]["wordStarts"] = invalid
+        source["segments"] = clean_segments(source["segments"])
+        assert "wordStarts" not in source["segments"][0]
+        assert passage_start(source, "deep down") == 230
 
 
 def test_bulk_retranscription_replaces_nonempty_text_and_preserves_reviewed_evidence(tmp_path):

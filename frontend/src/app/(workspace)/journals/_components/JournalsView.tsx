@@ -4,6 +4,7 @@ import { call, type Source } from "@/shared/lib/organizer-client";
 import { SourceEvidence } from "@/shared/components/SourceEvidence";
 import { JournalNotes } from "@/shared/components/JournalNotes";
 import { date, statusLabel } from "@/shared/workspace/presentation";
+import { ConnectionTreePanel } from "@/shared/workspace/components/ConnectionTree";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
 
 export function JournalsView() {
@@ -27,10 +28,11 @@ export function JournalsView() {
           `${source.type === "note" ? "Note" : "Journal"} · ${date(source.createdAt)}`,
           <button onClick={() => go("Library")}>← All journals & notes</button>,
         )}
+        <ConnectionTreePanel scope="library" rootId={source.id} />
         <div className="oa-reader-layout">
           <article>
             <span className="oa-badge">{statusLabel(source.status)}</span>
-            <SourceEvidence key={source.id} source={source} version={readerVersion} chooseVersion={(version) => go("Library", source.id, captureThread, version)} canClip={!source.threadId || state!.threads.find((thread) => thread.id === source.threadId)?.status === "finished"} clip={(quote) => setModal({ kind: "example", sourceId: source.id, sourceVersion: source.sourceVersion || 1, quote, title: "", description: "", lane: "Later", reuseEligible: true })} />
+            <SourceEvidence key={`evidence:${source.id}`} source={source} version={readerVersion} chooseVersion={(version) => go("Library", source.id, captureThread, version)} canClip={!source.threadId || state!.threads.find((thread) => thread.id === source.threadId)?.status === "finished"} clip={(quote) => setModal({ kind: "example", sourceId: source.id, sourceVersion: source.sourceVersion || 1, quote, title: "", description: "", lane: "Later", reuseEligible: true })} />
             {source.error && (
               <div className="oa-warning">
                 {source.error}
@@ -90,9 +92,6 @@ export function JournalsView() {
               </form>
             </details>
             <div className="oa-actions">
-              <button onClick={() => go("Graph", source.id)}>
-                Explore connections
-              </button>
               {source.threadId && (
                 <button
                   onClick={() => {
@@ -103,7 +102,7 @@ export function JournalsView() {
                 </button>
               )}
             </div>
-            <JournalNotes key={source.id} source={source} />
+            <JournalNotes key={`notes:${source.id}`} source={source} />
           </article>
           <aside className="oa-context">
             <h2>References</h2>
@@ -150,6 +149,7 @@ export function JournalsView() {
           "Every thought has a home.",
           "Open the original journal or note, then follow its references.",
         )}
+        <ConnectionTreePanel scope="library" />
         {!!audioJournals.length && <div className="oa-panel">
           <div className="oa-actions"><button disabled={busy || processing || !state!.configuration.transcription} onClick={() => void act(async () => {
             const result = await call<{ queued: number; skipped: number; alreadyRunning: boolean }>("journals/retranscribe", "POST", {});

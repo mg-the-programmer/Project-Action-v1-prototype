@@ -1,5 +1,6 @@
 "use client";
 
+import { PassageAudio } from "@/shared/components/PassageAudio";
 import { useRef, useState } from "react";
 import { passageStart } from "@/shared/types/organizer";
 import type { Source } from "@/shared/lib/organizer-client";
@@ -31,8 +32,8 @@ export function SourceEvidence({ source, version, chooseVersion, clip, canClip =
     <div ref={original} className="oa-original" tabIndex={0} aria-label="Original source text" onPointerUp={selection} onKeyUp={selection}>{text || "No transcript yet. Your original recording remains available."}</div>
     <div className="oa-actions">{(snapshot?.originalFile || (!snapshot && source.originalFile)) && <a className="oa-button" href={`/api/sources/${source.id}/original?version=${selectedVersion}`} target="_blank" rel="noreferrer">Open preserved original file</a>}{source.transcriptFile && <a className="oa-button" href={`/api/sources/${source.id}/transcript`} target="_blank" rel="noreferrer">Open supplied transcript file</a>}</div>
     {clip && !snapshot && !unavailable && <div className="oa-clip"><p className="oa-muted">Select the exact words in the source, then keep them as a personal example.</p>{quote && <blockquote>{quote}</blockquote>}
-      {quote && source.audioFile && <p className="oa-muted">{start === undefined ? "This passage has no verified audio offset. Full recording remains available." : `Supported passage begins at ${Math.floor(start)} seconds; recall starts with preceding context.`}</p>}
-      {quote && source.audioFile && start !== undefined && <audio controls src={`/api/sources/${source.id}/audio#t=${Math.max(0, start - 5)}`} />}
+      {quote && source.audioFile && <p className="oa-muted">{start === undefined ? "This passage has no verified audio offset. Full recording remains available." : `Playback starts at ${start} seconds.`}</p>}
+      {quote && source.audioFile && start !== undefined && <PassageAudio source={source} start={start} />}
       <button disabled={!canClip || !quote.trim()} onClick={() => clip(quote)}>Save selected passage as an example</button>{!canClip && <p className="oa-muted">Finish this reflection before organizing a passage.</p>}
     </div>}
   </>;

@@ -93,13 +93,13 @@ async def retry_source(source_id: str, application: WorkspaceApplication):
     return json_response({'queued': True})
 
 @router.get('/sources/{source_id}/audio', tags=['Journals'])
-async def audio(source_id: str, request: Request, application: WorkspaceApplication):
+def audio(source_id: str, request: Request, application: WorkspaceApplication):
     source = application.organizer.source(source_id)
     if not source.get('audioFile'):
         raise InputError('No audio was supplied for this journal.', 404)
     return original_file(application, 'audio', source['audioFile'], mime=source.get('audioType', 'application/octet-stream'), request=request)
 
-async def preserved_file(source_id, request, application, transcript=False):
+def preserved_file(source_id, request, application, transcript=False):
     source = application.organizer.source(source_id)
     original = source.get('originalFile')
     if request.query_params.get('version'):
@@ -115,12 +115,12 @@ async def preserved_file(source_id, request, application, transcript=False):
     return original_file(application, 'originals', name)
 
 @router.get('/sources/{source_id}/original', tags=['Journals'])
-async def original(source_id: str, request: Request, application: WorkspaceApplication):
-    return await preserved_file(source_id, request, application)
+def original(source_id: str, request: Request, application: WorkspaceApplication):
+    return preserved_file(source_id, request, application)
 
 @router.get('/sources/{source_id}/transcript', tags=['Journals'])
-async def transcript(source_id: str, request: Request, application: WorkspaceApplication):
-    return await preserved_file(source_id, request, application, transcript=True)
+def transcript(source_id: str, request: Request, application: WorkspaceApplication):
+    return preserved_file(source_id, request, application, transcript=True)
 
 @router.post('/threads/{thread_id}/finish', tags=['Reflections'])
 async def finish_reflection(thread_id: str, request: Request, application: WorkspaceApplication):

@@ -1,6 +1,8 @@
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
 from tempfile import SpooledTemporaryFile
+from threading import Event
 from types import SimpleNamespace
 
 import httpx
@@ -10,6 +12,7 @@ from starlette import formparsers
 from backend.app.core.errors import InputError
 from backend.app.application import create_app
 from backend.app.features.organizer.cloud_backup import CloudBackupConfig, CloudBackups
+from backend.app.features.organizer import cloud_workspace
 from backend.app.features.organizer.cloud_workspace import CloudWorkspace
 from backend.app.features.organizer.recovery import WorkspaceRecovery
 from backend.app.features.organizer.runtime import create_application
@@ -115,7 +118,24 @@ def test_bootstrap_latest_backup_restart_and_durable_cloud_writes(tmp_path, monk
             'memory': disabled, 'images': disabled, 'cloud_backup': config, 'cloud_backup_transport': transport})
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://localhost:8000') as client:
             assert (await client.get('/api/workspace')).json()['configuration']['storage'] == 'supabase'
-            audio = await client.get('/api/sources/journal/audio', headers={'Range': 'bytes=8-15'})
+            started, release = Event(), Event()
+            read_original = cloud.originals.read
+
+            def slow_read(*args):
+                started.set()
+                assert release.wait(5), 'The workspace could not refresh during an audio read'
+                return read_original(*args)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(cloud.originals, 'read', slow_read)
+                playback = asyncio.create_task(client.get('/api/sources/journal/audio', headers={'Range': 'bytes=8-15'}))
+                try:
+                    assert await asyncio.to_thread(started.wait, 2)
+                    assert (await asyncio.wait_for(client.get('/api/workspace'), timeout=2)).status_code == 200
+                    assert not playback.done()
+                finally:
+                    release.set()
+                    audio = await playback
             assert audio.status_code == 206 and audio.content == b'original'
             source = await client.post('/api/capture/sources', json={
                 'title': 'New cloud note', 'type': 'note', 'text': 'The new original is stored in Supabase.'})
@@ -145,3 +165,42 @@ def test_bootstrap_latest_backup_restart_and_durable_cloud_writes(tmp_path, monk
         assert not absent.exists()
 
     asyncio.run(journey())
+
+
+def test_audio_ranges_share_downloads_and_evict_old_parts(monkeypatch):
+    platform = Supabase()
+    started, release = Event(), Event()
+    reads = []
+
+    def transport(request):
+        if request.method == 'GET':
+            reads.append(request.url.path)
+            started.set()
+            assert release.wait(5), 'Timed out waiting for the other audio request'
+        return platform.request(request)
+
+    monkeypatch.setattr(cloud_workspace, 'ORIGINAL_PART_SIZE', 8)
+    monkeypatch.setattr(cloud_workspace, 'AUDIO_CACHE_PARTS', 1)
+    config = CloudBackupConfig('https://example.supabase.co', 'action-backups', 'sb_secret_test', bytes(32))
+    cloud = CloudWorkspace(config, httpx.MockTransport(transport))
+    name = 'audio/recording.m4a'
+    try:
+        cloud.originals.write(name, b'abcdefghijklmnop')
+        cloud.originals.saved.update(cloud.originals.pending)
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            first = workers.submit(cloud.originals.read, name, 0, 4)
+            try:
+                assert started.wait(2)
+                second = workers.submit(cloud.originals.read, name, 2, 5)
+            finally:
+                release.set()
+            assert first.result(timeout=2) == b'abcd'
+            assert second.result(timeout=2) == b'cdefg'
+        assert len(reads) == 1
+
+        assert cloud.originals.read(name, 6, 4) == b'ghij'
+        assert len(reads) == 2
+        assert cloud.originals.read(name, 1, 2) == b'bc'
+        assert len(reads) == 3
+    finally:
+        cloud.close()

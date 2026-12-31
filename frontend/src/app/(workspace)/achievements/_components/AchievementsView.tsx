@@ -1,7 +1,8 @@
 "use client";
 
+import { PassageAudio } from "@/shared/components/PassageAudio";
 import { passageStart } from "@/shared/types/organizer";
-import { date, audio } from "@/shared/workspace/presentation";
+import { date } from "@/shared/workspace/presentation";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
 
 export function AchievementsView() {
@@ -29,7 +30,7 @@ export function AchievementsView() {
               {i.event && <p><strong>What happened:</strong> {i.event}</p>}{i.meaning && <p><strong>Why it matters:</strong> {i.meaning}</p>}
               <p className="oa-muted">Actual event date: {i.eventDate || "unknown"}<br />Saved {date(i.createdAt)}</p>
               <blockquote>{i.quote}</blockquote>
-              {momentSource(i)?.audioFile && <audio controls src={audio(momentSource(i)!, passageStart(momentSource(i)!, i.quote))} />}
+              {momentSource(i)?.audioFile && <PassageAudio source={momentSource(i)!} start={passageStart(momentSource(i)!, i.quote)} />}
               <div className="oa-actions">
                 {sourceButton(i.sourceId, "Relive this moment", i.sourceVersion)}
                 <button className="oa-text" onClick={() => setModal(i)}>

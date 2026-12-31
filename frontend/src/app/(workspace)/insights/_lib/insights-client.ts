@@ -44,5 +44,5 @@ export const dashboardApi = {
   journalActions: () => request<JournalAction[]>("/journal-actions"),
   reviewJournalAction: (actionId: string, status: "approved" | "dismissed") => request<JournalAction>(`/journal-actions/${encodeURIComponent(actionId)}/review`, { method: "POST", body: JSON.stringify({ status }) }),
   extractJournalActions: () => request<{ journals_processed: number; suggestions_found: number; journals_skipped: number }>("/journal-actions/extract", { method: "POST", body: JSON.stringify({}) }),
-  audioUrl: (entryId: string, offset: number) => `${API_URL}/entries/${encodeURIComponent(entryId)}/audio#t=${Math.floor(offset)}`,
+  audioUrl: (entryId: string, offset: number) => `${API_URL}/entries/${encodeURIComponent(entryId)}/audio#t=${offset}`,
 };

@@ -32,6 +32,28 @@ def test_connection_decision_wording_comment_and_history_are_one_saved_edit(tmp_
     journey(tmp_path, behavior)
 
 
+def test_goal_decision_reason_is_saved_with_the_connection(tmp_path):
+    async def behavior(client, application):
+        goal = await saved(client, "items", {"kind": "goal", "title": "Establish a reading habit"})
+        decision = await saved(client, "items", {"kind": "idea", "title": "Read ten pages after breakfast"})
+        path = "links/goal-decision"
+        payload = {
+            "goalId": goal["id"], "decisionId": decision["id"],
+            "reason": "Breakfast is already a reliable cue.",
+        }
+        await saved(client, path, payload | {"reason": "   "}, status=400)
+        await saved(client, path, payload | {"goalId": decision["id"]}, status=400)
+        link = await saved(client, path, payload)
+        assert link["label"] == "Led to this decision"
+        assert link["reason"] == payload["reason"]
+        duplicate = await saved(client, path, payload)
+        assert duplicate["id"] == link["id"]
+        await saved(client, path, payload | {"reason": "A different reason"}, status=409)
+        state = await workspace(client)
+        assert state["links"] == [link]
+    journey(tmp_path, behavior)
+
+
 @pytest.mark.parametrize("patch", [
     {"parentId": "missing"},
     {"directionIds": "self"},

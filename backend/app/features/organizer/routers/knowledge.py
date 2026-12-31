@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Request
 from backend.app.core.http import OrganizerRoute, json_response, object_body
 from ..dependencies import WorkspaceApplication
+from ..reviewed_knowledge import ReviewedKnowledge
 
 router = APIRouter(route_class=OrganizerRoute)
 
@@ -26,6 +27,15 @@ async def edit_topic(topic_id: str, request: Request, application: WorkspaceAppl
 async def create_link(request: Request, application: WorkspaceApplication):
     body = await object_body(request)
     return json_response(application.organizer.addLink(body.get('from'), body.get('to'), body.get('label')), 201)
+
+@router.post('/links/goal-decision', tags=['Connections'], status_code=201)
+async def record_goal_decision(request: Request, application: WorkspaceApplication):
+    body = await object_body(request)
+    link = ReviewedKnowledge(application.store).create_link(
+        body.get('goalId'), body.get('decisionId'), 'Led to this decision', goal_reason=body.get('reason') or '',
+    )
+    return json_response(link, 201)
+
 
 @router.patch('/links/{link_id}', tags=['Connections'])
 async def edit_link(link_id: str, request: Request, application: WorkspaceApplication):

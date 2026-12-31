@@ -1,8 +1,9 @@
 "use client";
 
+import { PassageAudio } from "@/shared/components/PassageAudio";
 import { passageStart } from "@/shared/types/organizer";
 import { MemoryRecreations } from "@/app/(workspace)/happy-mornings/_components/MemoryRecreations";
-import { date, audio } from "@/shared/workspace/presentation";
+import { date } from "@/shared/workspace/presentation";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
 
 export function HappyMorningsView() {
@@ -31,11 +32,8 @@ export function HappyMorningsView() {
             {moment.event && <p><strong>What happened:</strong> {moment.event}</p>}{moment.meaning && <p><strong>Why it mattered:</strong> {moment.meaning}</p>}
             {source?.audioFile && (
               <>
-              <p className="oa-muted">{start === undefined ? "No verified moment offset is available. Play the complete original recording." : "Recall playback with preceding context. Open the source for the complete recording."}</p>
-              <audio
-                controls
-                src={audio(source, start)}
-              />
+              <p className="oa-muted">{start === undefined ? "No verified moment offset is available. Play the complete original recording." : "Play from this moment. Open the source for the complete recording."}</p>
+              <PassageAudio source={source} start={start} />
               </>
             )}
             <div className="oa-actions">

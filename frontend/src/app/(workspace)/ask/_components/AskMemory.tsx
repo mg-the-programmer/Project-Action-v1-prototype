@@ -1,9 +1,10 @@
 "use client";
 
+import { PassageAudio } from "@/shared/components/PassageAudio";
 import { useEffect, useState } from "react";
 import { call } from "@/shared/lib/organizer-client";
 
-type Citation = { id: string; itemId?: string; sourceId?: string; title: string; quote: string; audio?: string };
+type Citation = { id: string; itemId?: string; sourceId?: string; title: string; quote: string; audio?: string; startSeconds?: number };
 type Answer = { answer: string; noPersonalExample: boolean; citations: Citation[]; context: { coverage: { saved: number; usable: number; method: string; error?: string }; direction: { id: string; title: string }[] }; error?: string };
 export function AskMemory({ revision, open }: { revision: number; open: (citation: Citation) => void }) {
   const [question, setQuestion] = useState(""), [answer, setAnswer] = useState<Answer | null>(null);
@@ -33,7 +34,7 @@ export function AskMemory({ revision, open }: { revision: number; open: (citatio
       <p className="oa-muted">{answer.context.coverage.usable} usable sources of {answer.context.coverage.saved} saved · Retrieval: {answer.context.coverage.method}</p>
       <div className="oa-section-heading"><h3>Supporting memories and sources</h3><button onClick={exportContext}>Export this personal context</button></div>
       <p className="oa-muted">The context export uses the same eligibility choices as this answer. It contains personal information you can choose to share with another assistant.</p>
-      {answer.citations.map((citation) => <article key={citation.id} className="oa-record"><h3>{citation.title}</h3><p className="oa-muted">{citation.sourceId ? "Source-backed evidence" : "Your direct saved entry"}</p><blockquote>{citation.quote}</blockquote><button onClick={() => open(citation)}>Inspect original context</button>{citation.audio && <audio controls src={citation.audio} />}</article>)}
+      {answer.citations.map((citation) => <article key={citation.id} className="oa-record"><h3>{citation.title}</h3><p className="oa-muted">{citation.sourceId ? "Source-backed evidence" : "Your direct saved entry"}</p><blockquote>{citation.quote}</blockquote><button onClick={() => open(citation)}>Inspect original context</button>{citation.audio && citation.sourceId && <PassageAudio source={{ id: citation.sourceId }} start={citation.startSeconds} />}</article>)}
       {!answer.citations.length && <p>No related saved evidence is available for this question.</p>}
       {!!answer.context.direction.length && <details><summary>Confirmed Direction included as context</summary>{answer.context.direction.map((entry) => <p key={entry.id}>{entry.title}</p>)}</details>}
     </section>}

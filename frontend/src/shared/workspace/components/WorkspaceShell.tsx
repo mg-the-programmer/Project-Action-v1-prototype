@@ -19,7 +19,7 @@ const navigation = [
   ["Work", "□", "Projects & ideas"],
   ["Learnings", "◇", "Learnings"],
   ["Examples", "◈", "Examples"],
-  ["Graph", "⋈", "Graph & connections"],
+  ["Graph", "⋈", "Connection tree"],
   ["Buddy", "✦", "Your buddy"],
   ["Achievements", "☆", "Wall of fame"],
   ["Morning", "☀", "Happy mornings"],

@@ -26,7 +26,7 @@ On the first launch, import your historical library or create a journal. The rea
 4. **Finish reflection & organize** generates reviewable categories and work. During reflection, analysis proposes connections without creating tasks. **Finish with manual review** remains available when the provider fails.
 5. Review suggestions and choose a project or idea for each task. Edited titles and descriptions retain earlier versions. Changes appear in Home, collections and the graph from the same store.
 
-When supplied transcript timestamps support a passage, audio starts five seconds before that passage. Otherwise playback uses the whole journal, with no invented offset. Transcript changes that would invalidate confirmed evidence are refused; use a follow-up source to revise the thought.
+Passage playback starts at the first quoted word when word timestamps are available. Older transcripts use the start of the matching segment. Without timing, playback uses the whole journal. Transcript changes that would invalidate confirmed evidence are refused; use a follow-up source to revise the thought.
 
 ## Connections and personal memory
 

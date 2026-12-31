@@ -52,7 +52,8 @@ export async function call<T = unknown>(
     observeMemoryCoverage(result, completed);
     return result;
   } catch (error) {
-    diagnostic("api.failed", { ...details, status, reason, durationMs: Math.round(performance.now() - started) }, status && status < 500 ? "warn" : "error");
+    const level = polling || (status !== undefined && status < 500) ? "warn" : "error";
+    diagnostic("api.failed", { ...details, status, reason, durationMs: Math.round(performance.now() - started) }, level);
     throw error;
   }
 }

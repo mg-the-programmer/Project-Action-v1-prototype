@@ -1,5 +1,6 @@
 "use client";
 
+import { PassageAudio } from "@/shared/components/PassageAudio";
 import { useState, type ReactNode } from "react";
 import { SketchIcon, formatTime, type JournalInvestigationModel } from "./investigation-prototype.shared";
 import "./journal-trail.prototype.css";
@@ -49,7 +50,7 @@ export function JournalTrailPrototype({ model, panel }: { model: JournalInvestig
         <h2>{preview.title}</h2>
         {preview.quote ? <blockquote className="ji-trail-excerpt">{preview.quote}</blockquote> : <p className="ji-trail-no-quote">Open the original journal to read this detail in context.</p>}
         <div className="ji-trail-evidence-actions">{typeof preview.start === "number" && <span className="ji-trail-offset">At {formatTime(preview.start)}</span>}<button type="button" className="ji-link" onClick={() => model.openOriginal(preview.quote || preview.title)}>See in original ↗</button><div className="ji-trail-passage-pager"><button type="button" aria-label="Previous detail" disabled={previewIndex <= 0} onClick={() => showDetail(model.thoughts[previewIndex - 1].id)}>←</button><button type="button" aria-label="Next detail" disabled={previewIndex >= model.thoughts.length - 1} onClick={() => showDetail(model.thoughts[previewIndex + 1].id)}>→</button></div></div>
-        {model.source.audioFile && typeof preview.start === "number" && <div className="ji-trail-audio"><span>Hear the original, with a little preceding context</span><audio key={preview.id} controls preload="none" src={`/api/sources/${model.source.id}/audio#t=${Math.max(0, preview.start - 5)}`} aria-label="Selected passage in original recording"/></div>}
+        {model.source.audioFile && typeof preview.start === "number" && <div className="ji-trail-audio"><span>Hear this passage in the original recording</span><PassageAudio key={preview.id} source={model.source} start={preview.start} aria-label="Selected passage in original recording"/></div>}
       </article>
       {choosing ? <div className="ji-trail-invitation"><span className="ji-handwritten">a small place to begin</span><h2>What would you like to unpack?</h2><p>Browse the topics on your page. We’ll work through one detail at a time.</p><button type="button" className="ji-button ji-button-primary" onClick={() => model.selectThought(preview.id)}>Explore this detail <SketchIcon name="arrow" size={18}/></button></div> : <div className="ji-trail-conversation"><div className="ji-trail-conversation-label"><span className="ji-handwritten">a little space to untangle</span><button type="button" className="ji-link" onClick={model.restart}>Back to contents</button></div>{panel}</div>}
     </section>

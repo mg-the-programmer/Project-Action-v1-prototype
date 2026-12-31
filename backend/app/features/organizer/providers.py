@@ -16,7 +16,7 @@ from ...core.logging import diagnostic, failure_details
 from backend.shared.transcription import normalize_transcript
 
 from .assistance import KINDS, validate_analysis, require_current_request
-from .evidence import owner_entry_source
+from .evidence import owner_entry_source, valid_word_starts
 
 
 class ProviderFailure(Exception):
@@ -77,7 +77,20 @@ def response_json(response, service):
 
 
 def clean_segments(segments):
-    return [{k: s[k] for k in ("text", "start", "end") if k in s} for s in segments if isinstance(s, dict) and isinstance(s.get("text"), str) and isinstance(s.get("start"), (int, float)) and not isinstance(s["start"], bool) and math.isfinite(s["start"]) and s["start"] >= 0 and (s.get("end") is None or isinstance(s["end"], (int, float)) and math.isfinite(s["end"]) and s["end"] >= s["start"])] if isinstance(segments, list) else []
+    cleaned = []
+    for segment in segments if isinstance(segments, list) else []:
+        if not isinstance(segment, dict) or not isinstance(segment.get("text"), str):
+            continue
+        start, end = segment.get("start"), segment.get("end")
+        if type(start) not in (int, float) or not math.isfinite(start) or start < 0:
+            continue
+        if end is not None and (type(end) not in (int, float) or not math.isfinite(end) or end < start):
+            continue
+        entry = {k: segment[k] for k in ("text", "start", "end") if k in segment}
+        if valid_word_starts(segment):
+            entry["wordStarts"] = segment["wordStarts"]
+        cleaned.append(entry)
+    return cleaned
 
 
 class ConfiguredProviders:
@@ -152,7 +165,7 @@ class ConfiguredProviders:
                 await asyncio.sleep(.5)
                 diagnostic("transcription.retry", attempt=2, reason="connection")
                 response = await self.request(endpoint, **request)
-        payload = normalize_transcript(response_json(response, "Transcription"))
+        payload = normalize_transcript(response_json(response, "Transcription"), include_word_starts=True)
         return {"text": str(payload.get("text") or ""), "segments": clean_segments(payload.get("segments"))}
 
     async def analyze(self, sources, context, items, mode, relevance=None, topics=None):

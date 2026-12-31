@@ -28,11 +28,15 @@ test("network and malformed response failures retain their distinct cause", asyn
   const fetcher = spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("secret connection URL"));
   spies.push(fetcher);
   await expect(call("workspace")).rejects.toThrow();
-  expect(logs.error.mock.calls[0][1]).toMatchObject({ event: "api.failed", reason: "connection" });
+  expect(logs.warn.mock.calls[0][1]).toMatchObject({ event: "api.failed", reason: "connection" });
+  fetcher.mockResolvedValue(new Response(null, { status: 500 }));
+  await expect(call("workspace")).rejects.toThrow("(500)");
+  expect(logs.warn.mock.calls[1][1]).toMatchObject({ event: "api.failed", reason: "http_error", status: 500 });
   fetcher.mockResolvedValue(new Response("PRIVATE_NOT_JSON", { status: 200 }));
   await expect(call("workspace")).rejects.toThrow("unreadable response");
-  expect(logs.warn.mock.calls[0][1]).toMatchObject({ event: "api.failed", reason: "invalid_response", status: 200 });
-  expect(JSON.stringify([...logs.error.mock.calls, ...logs.warn.mock.calls])).not.toMatch(/secret|PRIVATE_/);
+  expect(logs.warn.mock.calls[2][1]).toMatchObject({ event: "api.failed", reason: "invalid_response", status: 200 });
+  expect(logs.error).not.toHaveBeenCalled();
+  expect(JSON.stringify(logs.warn.mock.calls)).not.toMatch(/secret|PRIVATE_/);
 });
 
 test("healthy polling is quiet and saved memory degradation is reported once", async () => {

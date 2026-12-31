@@ -333,12 +333,22 @@
 .oa-home .oa-section-heading { margin-bottom: 12px; }
 .oa-home .oa-section-heading h2 { font-size: 18px; }
 .oa-home .oa-lanes { gap: 16px; }
-.oa-home .oa-lanes h3 { padding-bottom: 8px; margin-bottom: 10px; }
+.oa-home .oa-lanes h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+.oa-home .oa-lanes h3 small { float: none; }
 .oa-home .oa-work-card { padding: 11px 13px; margin-bottom: 10px; }
 .oa-home-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.oa-home .oa-title-button {
-  font-size: 14px; line-height: 1.4; height: 40px; overflow: hidden;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 6px 0;
+.oa-home .oa-work-card .oa-title-button {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  min-block-size: 2lh;
 }
 .oa-home .oa-work-card p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin: 4px 0 0; }
 .oa-home .oa-home-context { margin: 12px 0 0; padding-top: 10px; }

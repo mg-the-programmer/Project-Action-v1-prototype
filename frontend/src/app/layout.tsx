@@ -8,5 +8,6 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}</body></html>;
+  // Recorder extensions can add attributes to the document root before React hydrates.
+  return <html lang="en" suppressHydrationWarning><body>{children}</body></html>;
 }

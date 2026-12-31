@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 from backend.app.core.errors import InputError
 from .knowledge import now
+from .evidence import valid_word_starts
 from .reviewed_knowledge import validate_relationships
 from .assistance import KINDS as KNOWLEDGE_KINDS
 from .capture import metadata
@@ -92,7 +93,8 @@ def _validate_workspace(state):
             invalid()
 
     def segments(values): return isinstance(values, list) and all(isinstance(v, dict) and string(v.get('text')) and finite(
-        v.get('start')) and v['start'] >= 0 and ('end' not in v or finite(v['end']) and v['end'] >= v['start']) for v in values)
+        v.get('start')) and v['start'] >= 0 and ('end' not in v or finite(v['end']) and v['end'] >= v['start'])
+        and ('wordStarts' not in v or valid_word_starts(v)) for v in values)
     if not isinstance(state, dict) or state.get('version') != 1 or not all(isinstance(state.get(k), list) for k in ['sources', 'items', 'links', 'threads', 'batches']) or not isinstance(state.get('preferences'), dict) or not isinstance(state['preferences'].get('sections'), list):
         raise InputError('The backup workspace is invalid.')
     if not integer(state.get('revision')) or state['revision'] < 0:

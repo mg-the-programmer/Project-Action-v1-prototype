@@ -195,3 +195,23 @@ def test_reflection_does_not_send_later_embedding_batches_after_consent_changes(
                 await AssistanceEvidence(store).reflection([source("current", "Planning a picnic.")], Memory(store, provider))
             assert requests == ["/v1/chat/completions", "/v1/embeddings"]
     asyncio.run(run())
+
+
+def test_review_and_memory_use_local_word_timing_without_adding_it_to_prompts(tmp_path):
+    async def run():
+        with closing(Store(tmp_path)) as store:
+            journal = source("voice", "Before deep down", audioFile="voice.m4a", segments=[
+                dict(text="Before deep down", start=230, end=232, wordStarts=[230, 231.58, 231.89])])
+            store.update(lambda state: state["sources"].append(journal))
+            evidence = AssistanceEvidence(store)
+            prepared = await evidence.reflection([journal])
+            assert "wordStarts" not in prepared.current[0]["segments"][0]
+            raw = {"items": [dict(kind="belief", sourceId="voice", quote="deep down",
+                                  title="A thought", description="Reflection")]}
+            suggestion = prepared.accept_analysis(raw, store.read(), "organize")["items"][0]
+            assert suggestion["start"] == 231.58
+            store.update(lambda state: state["items"].append({**suggestion, "status": "confirmed"}))
+            context = evidence.prepare_recall().memory_context()
+            assert context["citations"][0]["startSeconds"] == 231.58
+            assert "wordStarts" not in context["sources"][0]["segments"][0]
+    asyncio.run(run())

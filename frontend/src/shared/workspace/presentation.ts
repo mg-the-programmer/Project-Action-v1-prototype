@@ -32,5 +32,5 @@ export const statusLabel = (s: string) =>
     "needs-transcript": "Needs transcript",
   })[s] || s;
 
-export const audio = (source: Source, start?: number) =>
-  `/api/sources/${source.id}/audio${start !== undefined ? "#t=" + Math.max(0, start - 5) : ""}`;
+export const audio = (source: Pick<Source, "id">, start?: number) =>
+  `/api/sources/${source.id}/audio${start !== undefined && Number.isFinite(start) && start >= 0 ? "#t=" + start : ""}`;

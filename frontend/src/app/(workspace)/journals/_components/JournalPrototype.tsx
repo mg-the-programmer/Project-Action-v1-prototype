@@ -7,6 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { JournalNotes } from "@/shared/components/JournalNotes";
 import { CaptureOrigin } from "@/shared/components/CaptureOrigin";
 import { SourceEvidence } from "@/shared/components/SourceEvidence";
+import { ConnectionTreePanel } from "@/shared/workspace/components/ConnectionTree";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
 import { date, labels, statusLabel } from "@/shared/workspace/presentation";
 import type { Item } from "@/shared/types/organizer";
@@ -97,6 +98,7 @@ function JournalPrototype() {
     <header className="jp-header"><div><span className="jp-kicker">{source.type === "journal" ? "VOICE JOURNAL" : "NOTE"} · {date(source.recordedAt || source.createdAt)}</span><h1>{source.title}</h1><p>Your reflection, its connections, and a little room for what comes next.</p></div><label className="jp-journal-picker">Choose a journal<select value={source.id} onChange={(event) => navigate(event.target.value)}>{state!.sources.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}</select></label></header>
     <div className="jp-summary"><span><i aria-hidden="true" />{statusLabel(source.status)}</span><span>{references.length} references</span><span>{items.length} collected thoughts</span><span>{notes.length} additional notes</span></div>
     {notice && <p className="jp-notice" role="status">{notice}</p>}
+    <ConnectionTreePanel scope="library" rootId={source.id} />
     <VariantA key={source.id} {...layoutProps} />
     <details className="jp-state"><summary>Preview state · {variant} / {source.title} · {notes.length} notes</summary><pre>{JSON.stringify({ variant, sourceId: source.id, version: readerVersion || source.sourceVersion || 1, groups: groups.map(({ key, count }) => ({ key, count })), references: references.map(({ link }) => ({ id: link.id, status: link.status })), thoughts: items.map(({ id, kind, status }) => ({ id, kind, status })), notes, hiddenReferences: irrelevant, storage: "Additional notes are saved in Action. Reference hiding remains preview-only." }, null, 2)}</pre></details>
   </div>;
