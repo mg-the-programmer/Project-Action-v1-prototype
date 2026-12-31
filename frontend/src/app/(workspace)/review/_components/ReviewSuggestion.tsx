@@ -17,8 +17,9 @@ export function needsReviewEdit(item: Item) {
 type Props = { item: Item; titleRef: Ref<HTMLHeadingElement>; multiSelecting: boolean };
 
 export function ReviewSuggestion({ item, titleRef, multiSelecting }: Props) {
-  const { act, busy, setModal, sourceButton, sourceById, state } = useWorkspaceContext();
+  const { act, busy, error, setModal, sourceButton, sourceById, state } = useWorkspaceContext();
   const [showFullQuote, setShowFullQuote] = useState(false);
+  const [decisionFailed, setDecisionFailed] = useState(false);
   const source = sourceById(item.sourceId);
   const existingTopics = (state?.topics || []).filter((topic) => item.topicIds?.includes(topic.id));
   const newTopics = item.proposedTopics || [];
@@ -29,11 +30,13 @@ export function ReviewSuggestion({ item, titleRef, multiSelecting }: Props) {
   const start = item.start;
   const hasStart = start !== undefined && Number.isFinite(start) && start >= 0;
 
-  function decide(status: "confirmed" | "dismissed") {
-    void act(
+  async function decide(status: "confirmed" | "dismissed") {
+    setDecisionFailed(false);
+    const saved = await act(
       () => call(`items/${item.id}`, "PATCH", { status }),
       status === "confirmed" ? "Suggestion accepted." : "Suggestion dismissed.",
     );
+    setDecisionFailed(!saved);
   }
 
   return (
@@ -85,10 +88,11 @@ export function ReviewSuggestion({ item, titleRef, multiSelecting }: Props) {
       </div>
 
       <footer className={multiSelecting ? styles.editOnly : styles.decision}>
+        {decisionFailed && error && <p className="oa-warning">{error}</p>}
         {needsEdit && <p>{item.kind === "task" ? "Choose a project or idea before accepting this task." : "Choose a category and add context before accepting."}</p>}
         <div className={styles.actions}>
           {!multiSelecting && !needsEdit && (
-            <button className={primaryEdit ? undefined : "oa-primary"} disabled={busy} onClick={() => decide("confirmed")}>
+            <button className={primaryEdit ? undefined : "oa-primary"} disabled={busy} onClick={() => void decide("confirmed")}>
               {newTopics.length ? "Accept thought only" : "Accept"}
             </button>
           )}
@@ -96,7 +100,7 @@ export function ReviewSuggestion({ item, titleRef, multiSelecting }: Props) {
             Edit &amp; accept
           </button>
           {!multiSelecting && (
-            <button className={styles.dismiss} disabled={busy} onClick={() => decide("dismissed")}>Dismiss</button>
+            <button className={styles.dismiss} disabled={busy} onClick={() => void decide("dismissed")}>Dismiss</button>
           )}
         </div>
       </footer>

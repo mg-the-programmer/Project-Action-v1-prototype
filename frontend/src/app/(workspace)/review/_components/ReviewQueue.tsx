@@ -9,7 +9,7 @@ type QueueProps = {
   currentId: string;
   busy: boolean;
   checked: ReadonlySet<string> | null;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, moveFocus?: boolean) => void;
   onCheck: (ids: string[], checked: boolean) => void;
 };
 
@@ -74,7 +74,7 @@ export function ReviewQueue({ groups, currentId, busy, checked, onOpen, onCheck 
       {!checked && (
         <div className={styles.mobilePicker}>
           <label htmlFor="review-queue-picker">Suggestion</label>
-          <select id="review-queue-picker" value={currentId} disabled={busy} onChange={(event) => onOpen(event.currentTarget.value)}>
+          <select id="review-queue-picker" value={currentId} disabled={busy} onChange={(event) => onOpen(event.currentTarget.value, true)}>
             {groups.map(({ source, items }) => (
               <optgroup key={source?.id ?? ""} label={source?.title || "Other suggestions"}>
                 {items.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}

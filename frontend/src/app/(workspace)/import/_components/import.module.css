@@ -18,6 +18,10 @@
   margin-top: 0;
 }
 
+.batchReview {
+  margin-block: 10px;
+}
+
 .savedSource {
   border-bottom: 1px solid var(--line);
   padding-bottom: 12px;
@@ -57,5 +61,9 @@
 
   .layout > aside {
     grid-area: auto;
+  }
+
+  .batchReview {
+    width: 100%;
   }
 }

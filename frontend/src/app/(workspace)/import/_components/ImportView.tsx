@@ -91,17 +91,17 @@ export function ImportView() {
                 {sources.filter((s) => s.status === "failed").length} need
                 attention · {reviewCount} suggestions awaiting review
               </p>
+              <button
+                className={`oa-primary ${styles.batchReview}`}
+                onClick={() => {
+                  setFilter("all");
+                  go("Review", b.id);
+                }}
+              >
+                Review this batch
+              </button>
               <ImportedSources key={b.id} batch={b} sources={sources} />
               <div className="oa-actions">
-                <button
-                  className="oa-primary"
-                  onClick={() => {
-                    setFilter("all");
-                    go("Review", b!.id);
-                  }}
-                >
-                  Review this batch
-                </button>
                 <button onClick={() => go("Work")}>See organized thoughts</button>
                 <button onClick={() => go("NewJournal")}>
                   Reflect on a new journal →

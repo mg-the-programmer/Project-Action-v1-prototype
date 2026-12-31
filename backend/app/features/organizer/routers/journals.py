@@ -5,7 +5,6 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from ..service import InputError, Upload
 from ..files import original_file
-from ..originals import safe_original
 from fastapi import APIRouter, Request
 from backend.app.core.http import OrganizerRoute, json_response, object_body
 from ..dependencies import WorkspaceApplication
@@ -67,26 +66,7 @@ async def upload(request: Request, application: WorkspaceApplication):
 
 @router.get('/batches/{batch_id}/files', tags=['Journals'])
 def import_batch_files(batch_id: str, application: WorkspaceApplication):
-    state = application.store.read()
-    batch = next((batch for batch in state['batches'] if batch['id'] == batch_id), None)
-    if batch is None:
-        raise InputError('Import batch was not found.', 404)
-    if 'files' in batch:
-        return json_response(batch['files'])
-
-    sources = {source['id']: source for source in state['sources']}
-    originals = application.store.originals
-    files = []
-    for source_id in dict.fromkeys(batch['sourceIds']):
-        source = sources.get(source_id)
-        if source is None:
-            continue
-        audio = source.get('audioFile')
-        path = f'audio/{audio}' if audio else f"originals/{source.get('originalFile') or ''}"
-        size = originals.size(path) if safe_original(path) and originals.exists(path) else None
-        files.append({'name': source.get('fileName') or source['title'], 'size': size,
-                      'sourceId': source_id, 'hasAudio': bool(audio)})
-    return json_response(files)
+    return json_response(application.organizer.batch_files(batch_id))
 
 @router.get('/sources/search', tags=['Journals'])
 async def search_sources(request: Request, application: WorkspaceApplication):

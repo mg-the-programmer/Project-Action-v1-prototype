@@ -15,6 +15,7 @@ from backend.app.core.errors import InputError
 
 from .evidence import endpoint_source, evidence_exists
 from .knowledge import now
+from .originals import safe_original
 from .providers import ProviderFailure, clean_segments, diagnostic, failure_metadata
 from .reviewed_knowledge import ReviewedKnowledge
 from .assistance import AssistanceEvidence, KINDS
@@ -125,6 +126,42 @@ class Organizer:
         if source is None:
             raise InputError("Journal or note not found.", 404)
         return source
+
+    def batch_files(self, batch_id):
+        state = self.store.read()
+        batches = state["batches"]
+        position = next((index for index, entry in enumerate(batches) if entry["id"] == batch_id), None)
+        if position is None:
+            raise InputError("Import batch was not found.", 404)
+        batch = batches[position]
+        if "files" in batch:
+            return batch["files"]
+
+        sources = {source["id"]: source for source in state["sources"]}
+        originals = self.store.originals
+        files = []
+        for source_id in dict.fromkeys(batch["sourceIds"]):
+            source = sources.get(source_id)
+            if source is None:
+                continue
+            audio = source.get("audioFile")
+            name = source.get("fileName") or source["title"]
+            original = source.get("originalFile")
+            if not audio and source.get("versions"):
+                next_import = next((entry["createdAt"] for entry in batches[position + 1:]
+                                    if source_id in entry["sourceIds"]), None)
+                if next_import and source.get("importedAt", "") >= next_import:
+                    version = max((entry for entry in source["versions"] if entry["at"] <= next_import),
+                                  key=lambda entry: entry["version"], default={})
+                    original = version.get("originalFile")
+                    name = "Earlier imported note"
+            assets = [(name, f"audio/{audio}" if audio else f"originals/{original or ''}", bool(audio))]
+            if audio and source.get("transcriptFile"):
+                assets.append(("Saved transcript", f"originals/{source['transcriptFile']}", False))
+            for label, path, has_audio in assets:
+                size = originals.size(path) if safe_original(path) and originals.exists(path) else None
+                files.append({"name": label, "size": size, "sourceId": source_id, "hasAudio": has_audio})
+        return files
 
     def createThread(self, title="New reflection"):
         if not isinstance(title, str):

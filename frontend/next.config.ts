@@ -16,6 +16,9 @@ const config: NextConfig = {
   outputFileTracingRoot: resolve(__dirname),
   // Complete backups allow 300 MiB of originals plus base64 and metadata.
   experimental: { proxyClientMaxBodySize: "450mb" },
+  async redirects() {
+    return [{ source: "/new", destination: "/new-journal", permanent: false }];
+  },
   async rewrites() {
     return [
       { source: "/api/legacy/:path*", destination: `${backend}/:path*` },

@@ -16,6 +16,7 @@ export function ReviewView() {
   const [queueOpen, setQueueOpen] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const focusPickedSuggestion = useRef(false);
   const previousId = useRef<string | undefined>(undefined);
 
   const workspace = state!;
@@ -60,10 +61,11 @@ export function ReviewView() {
   useEffect(() => {
     if (modal) return;
     const focus = document.activeElement;
-    if (previousId.current && previousId.current !== item?.id &&
-      (focus === document.body || cardRef.current?.contains(focus))) {
+    if (focusPickedSuggestion.current || (previousId.current && previousId.current !== item?.id &&
+      (focus === document.body || cardRef.current?.contains(focus)))) {
       titleRef.current?.focus();
     }
+    focusPickedSuggestion.current = false;
     previousId.current = item?.id;
   }, [item?.id, modal]);
 
@@ -74,7 +76,8 @@ export function ReviewView() {
   const requiresEdit = checkedItems.some(needsReviewEdit);
   const pickerOpen = queueOpen || checked !== null;
 
-  function openSuggestion(id: string) {
+  function openSuggestion(id: string, moveFocus = false) {
+    focusPickedSuggestion.current = moveFocus;
     setSelection({ scope: selected, id, index: rows.findIndex((entry) => entry.id === id) });
     if (checked === null) setQueueOpen(false);
   }

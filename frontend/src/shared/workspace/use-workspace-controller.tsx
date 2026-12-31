@@ -262,7 +262,7 @@ export function useWorkspaceController() {
         batchId?: string;
       }>("upload", "POST", form);
       if (mode === "historical" && result.batchId) setSelected(result.batchId);
-      if (mode === "current" && result.duplicates === result.sources.length) {
+      if (mode === "current" && result.duplicates === 1 && result.sources.length === 1) {
         const prior = result.sources[0];
         if (prior?.threadId) {
           setCaptureThread(prior.threadId);
