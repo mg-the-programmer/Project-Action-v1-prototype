@@ -84,34 +84,115 @@
   margin-bottom: 20px;
 }
 
-.results {
-  display: grid;
-  gap: 16px;
-  margin-top: 16px;
+.plannerHeader,
+.plannerSuccess {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
 }
 
-.results h3 {
-  margin: 0 0 8px;
+.plannerHeader h2,
+.plannerHeader p,
+.focusPrompt p,
+.plannerSuccess p {
+  margin: 0;
 }
 
-.moment {
-  padding-block: 10px;
-  border-top: 1px solid var(--line);
+.plannerHeader p {
+  margin-block-start: 5px;
+  max-width: 56ch;
 }
 
-.moment blockquote {
-  margin: 6px 0;
+.recordButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.moment audio {
-  max-width: 100%;
+.recordDot,
+.recordingDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
-.suggestion {
+.recordingDot {
+  border-radius: 2px;
+}
+
+.todoPlanner > :not(:first-child) {
+  margin-block: 12px 0;
+}
+
+.plannerTranscript,
+.focusPrompt,
+.plannerSuccess {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.plannerTranscript p {
+  white-space: pre-wrap;
+  margin: 8px 0 0;
+  line-height: 1.55;
+}
+
+.focusOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+
+.todoFocus {
+  display: block;
+  color: var(--soft);
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.todoSource {
+  margin: 2px 0 8px 29px;
+}
+
+.todoSource blockquote {
+  margin: 0 0 5px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--line);
+  color: var(--ink);
+  font-size: .85rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.todoSourceActions,
+.passagePlayer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px;
-  padding-block: 6px;
+  gap: 7px;
+  font-size: .8rem;
+}
+
+.passagePlayer audio {
+  display: none;
+}
+
+.passagePlayer .passagePlay {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-size: 11px;
 }

@@ -3,6 +3,7 @@ from fastapi import APIRouter, Request
 from backend.app.core.http import OrganizerRoute, json_response, object_body
 from ..dependencies import WorkspaceApplication
 from ..today import today_plan
+from ..sketch import reflection_sketch
 
 router = APIRouter(route_class=OrganizerRoute)
 
@@ -21,9 +22,14 @@ async def context(request: Request, application: WorkspaceApplication):
 async def ask(request: Request, application: WorkspaceApplication):
     return json_response(await application.memory.ask((await object_body(request)).get('question')))
 
+@router.post('/sources/{source_id}/reflection-sketch', tags=['Memory'])
+async def sketch(source_id: str, request: Request, application: WorkspaceApplication):
+    return json_response(await reflection_sketch(application.memory, source_id, await object_body(request)))
+
+
 @router.post('/sources/{source_id}/today-plan', tags=['Memory'])
-async def plan_today(source_id: str, application: WorkspaceApplication):
-    return json_response(await today_plan(application.memory, source_id))
+async def plan_today(source_id: str, application: WorkspaceApplication, contextOnly: bool = False):
+    return json_response(await today_plan(application.memory, source_id, context_only=contextOnly))
 
 
 @router.post('/moments/{moment_id}/recreate', tags=['Memory'], status_code=202)

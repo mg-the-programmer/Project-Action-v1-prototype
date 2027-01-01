@@ -28,7 +28,7 @@ export function SourceEvidence({ source, version, chooseVersion, clip, canClip =
       {source.versions.slice().reverse().map((entry) => <option key={entry.version} value={entry.version}>Earlier version {entry.version} · retained {new Date(entry.at).toLocaleString()}</option>)}
     </select></label>}
     {snapshot && <p className="oa-warning">Earlier preserved evidence, version {snapshot.version}. New clips use the current source.</p>}
-    {source.audioFile && <><p className="oa-muted">Complete original recording</p><audio key={source.id} controls src={`/api/sources/${source.id}/audio`} /></>}
+    {source.audioFile && <PassageAudio key={source.id} source={source} caption="Complete original recording" aria-label="Complete original recording" />}
     <div ref={original} className="oa-original" tabIndex={0} aria-label="Original source text" onPointerUp={selection} onKeyUp={selection}>{text || "No transcript yet. Your original recording remains available."}</div>
     <div className="oa-actions">{(snapshot?.originalFile || (!snapshot && source.originalFile)) && <a className="oa-button" href={`/api/sources/${source.id}/original?version=${selectedVersion}`} target="_blank" rel="noreferrer">Open preserved original file</a>}{source.transcriptFile && <a className="oa-button" href={`/api/sources/${source.id}/transcript`} target="_blank" rel="noreferrer">Open supplied transcript file</a>}</div>
     {clip && !snapshot && !unavailable && <div className="oa-clip"><p className="oa-muted">Select the exact words in the source, then keep them as a personal example.</p>{quote && <blockquote>{quote}</blockquote>}

@@ -61,7 +61,7 @@ async def upload(request: Request, application: WorkspaceApplication):
             if total > UPLOAD_LIMIT:
                 raise InputError('Import up to 50 MB in total at a time.', 413)
             files.append(Upload(file.filename or '', file.content_type or 'application/octet-stream', data))
-        result = await application.organizer.upload(files, str(form.get('mode') or 'historical'), str(form.get('threadId') or '') or None, str(form.get('title') or ''), str(form.get('text') or ''), str(form.get('promptedBy') or '') or None)
+        result = await application.organizer.upload(files, str(form.get('mode') or 'historical'), str(form.get('threadId') or '') or None, str(form.get('title') or ''), str(form.get('text') or ''), str(form.get('promptedBy') or '') or None, transcript_only=form.get('transcriptOnly') == 'true')
     return json_response(result, 201)
 
 @router.get('/batches/{batch_id}/files', tags=['Journals'])

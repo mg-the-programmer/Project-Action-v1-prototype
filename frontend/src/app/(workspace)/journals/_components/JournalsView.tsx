@@ -6,6 +6,7 @@ import { JournalNotes } from "@/shared/components/JournalNotes";
 import { date, statusLabel } from "@/shared/workspace/presentation";
 import { ConnectionTreePanel } from "@/shared/workspace/components/ConnectionTree";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
+import { ReferenceAudio } from "./ReferenceAudio";
 
 export function JournalsView() {
   const { act, busy, captureThread, confirmed, empty, go, heading, itemCard, query, readerVersion, selected, setIgnore, setModal, setQuery, setSourceModal, sourceById, sourceRow, state } = useWorkspaceContext();
@@ -111,6 +112,9 @@ export function JournalsView() {
               const otherId = fromHere ? l.to : l.from;
               const other = sourceById(otherId);
               const thought = state!.items.find((item) => item.id === otherId);
+              const referenceSource = other || sourceById(thought?.sourceId);
+              const quote = fromHere ? l.toQuote : l.fromQuote;
+              const version = (fromHere ? l.toVersion : l.fromVersion) ?? thought?.sourceVersion;
               const owner = thought?.kind === "belief" ? "Persona" : thought?.kind === "goal" ? "Direction" : thought?.kind === "example" ? "Examples" : thought?.kind === "learning" ? "Learnings" : "Work";
               return (
                 <article className="oa-reference" key={l.id}>
@@ -124,11 +128,8 @@ export function JournalsView() {
                     {other?.title || thought?.title || l.label}
                   </button>
                   <p>{l.reason}</p>
-                  {(fromHere ? l.toQuote : l.fromQuote) && (
-                    <blockquote>
-                      {fromHere ? l.toQuote : l.fromQuote}
-                    </blockquote>
-                  )}
+                  <ReferenceAudio source={referenceSource} quote={quote} version={version} />
+                  {quote && <blockquote>{quote}</blockquote>}
                   <button className="oa-text" onClick={() => setIgnore(l)}>
                     Mark irrelevant
                   </button>

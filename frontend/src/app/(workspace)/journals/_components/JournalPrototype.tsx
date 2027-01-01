@@ -12,6 +12,7 @@ import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
 import { date, labels, statusLabel } from "@/shared/workspace/presentation";
 import type { Item } from "@/shared/types/organizer";
 import { JournalsView } from "./JournalsView";
+import { ReferenceAudio } from "./ReferenceAudio";
 import "./journal-prototype.css";
 
 const categories = ["idea", "project", "learning", "belief", "goal", "example", "task", "cue", "question", "achievement", "happy", "context"];
@@ -70,14 +71,17 @@ function JournalPrototype() {
     const otherId = fromHere ? link.to : link.from;
     const otherSource = state!.sources.find((entry) => entry.id === otherId);
     const otherItem = state!.items.find((entry) => entry.id === otherId);
-    return { link, otherSource, otherItem, quote: fromHere ? link.toQuote : link.fromQuote, title: otherSource?.title || otherItem?.title || link.label, category: otherSource ? "Journals & notes" : labels[otherItem?.kind || ""] || "Other connections" };
+    const referenceSource = otherSource || state!.sources.find((entry) => entry.id === otherItem?.sourceId);
+    const version = (fromHere ? link.toVersion : link.fromVersion) ?? otherItem?.sourceVersion;
+    return { link, otherSource, otherItem, referenceSource, version, quote: fromHere ? link.toQuote : link.fromQuote, title: otherSource?.title || otherItem?.title || link.label, category: otherSource ? "Journals & notes" : labels[otherItem?.kind || ""] || "Other connections" };
   });
   const referenceCategories = [...new Set(references.map((reference) => reference.category))];
   const referenceContent = referenceCategories.length ? referenceCategories.map((category) => <div className="jp-reference-category" key={category}>
     <h3>{category}<span>{references.filter((reference) => reference.category === category).length}</span></h3>
-    {references.filter((reference) => reference.category === category).map(({ link, title, quote, otherSource, otherItem }) => <details className="jp-row" key={link.id}>
+    {references.filter((reference) => reference.category === category).map(({ link, title, quote, otherSource, otherItem, referenceSource, version }) => <details className="jp-row" key={link.id}>
       <summary><span className="jp-row-title">{title}</span><span className={`jp-status jp-status-${link.status}`}>{link.status === "confirmed" ? "Kept" : "Suggested"}</span><span className="jp-chevron" aria-hidden="true">⌄</span></summary>
       <div className="jp-row-body"><div className="jp-connection-label">{link.label}</div>{link.reason && <p className="jp-description">{link.reason}</p>}
+        <ReferenceAudio source={referenceSource} quote={quote} version={version} />
         {quote && <JournalPassage quote={quote} label="Connected source passage" />}
         {otherItem?.quote && otherItem.quote !== quote && <JournalPassage quote={otherItem.quote} label="Supporting source passage" />}
         {!!link.comments.length && <div className="jp-comments"><small>Your comments</small>{link.comments.map((comment, index) => <p key={index}>{comment.text}</p>)}</div>}

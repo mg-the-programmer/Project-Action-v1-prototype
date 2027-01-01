@@ -122,6 +122,8 @@ def _validate_workspace(state):
     for todo in state.get('todos', []):
         if not string(todo.get('title')) or not todo['title'].strip() or len(todo['title']) > 300 or not isinstance(todo.get('done'), bool) or not date(todo.get('createdAt')):
             invalid()
+        if 'focus' in todo and todo['focus'] not in ('creative', 'productive'):
+            invalid()
         if 'completedAt' in todo and (not todo['done'] or not date(todo['completedAt'])):
             invalid()
         capture(todo)
@@ -131,6 +133,16 @@ def _validate_workspace(state):
     batch_ids = {b['id'] for b in state['batches']}
     topic_ids = {t['id'] for t in state.get('topics', [])}
     endpoints = set(source_by) | set(item_by) | topic_ids
+    for todo in state.get('todos', []):
+        if 'journal' in todo:
+            journal = todo['journal']
+            if (not isinstance(journal, dict) or not string(journal.get('sourceId'))
+                    or journal['sourceId'] not in source_by or not integer(journal.get('version'))
+                    or journal['version'] < 1 or not string(journal.get('quote'))
+                    or not journal['quote'].strip() or len(journal['quote']) > 1200):
+                invalid()
+        if 'taskId' in todo and (not string(todo['taskId']) or todo['taskId'] not in item_by or 'journal' not in todo):
+            invalid()
     for topic in state.get('topics', []):
         if not string(topic.get('title')) or not topic['title'].strip() or not string(topic.get('description')) or not date(topic.get('createdAt')):
             invalid()

@@ -27,7 +27,7 @@ def _terms(text):
     return [word for word in words if word not in STOP_WORDS]
 
 
-def _passages(text):
+def recall_passages(text):
     """Exact Unicode slices; never embed or return the withheld placeholder."""
     for part in text.split(WITHHELD):
         start = 0
@@ -106,7 +106,7 @@ def _candidates(documents):
     for doc in documents:
         title = doc['record']['title'].replace(WITHHELD, '')
         description = doc['record'].get('description', '').replace(WITHHELD, '')
-        for quote in _passages(doc['text']):
+        for quote in recall_passages(doc['text']):
             candidates.append(dict(id=str(len(candidates)), document=doc, quote=quote,
                                    text='\n'.join([title, description, quote])))
     return candidates

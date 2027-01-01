@@ -176,7 +176,7 @@ export function useWorkspaceController() {
     const session = ++recordingSession.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (session !== recordingSession.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      if (session !== recordingSession.current) { stream.getTracks().forEach((track) => track.stop()); return false; }
       media.current = stream;
       const r = new MediaRecorder(stream);
       recorder.current = r;
@@ -202,8 +202,9 @@ export function useWorkspaceController() {
       r.start();
       setRecording(true);
       setError("");
+      return true;
     } catch {
-      if (session !== recordingSession.current) return;
+      if (session !== recordingSession.current) return false;
       media.current?.getTracks().forEach((track) => track.stop());
       media.current = null;
       recorder.current = null;
@@ -211,6 +212,7 @@ export function useWorkspaceController() {
       setError(
         "Microphone access is unavailable. You can upload a recording or write your journal.",
       );
+      return false;
     }
   }
   async function capture(e: FormEvent<HTMLFormElement>, mode: string, threadId = captureThread) {

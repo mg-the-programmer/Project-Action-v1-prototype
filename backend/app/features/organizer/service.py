@@ -171,13 +171,15 @@ class Organizer:
         self.store.update(lambda s: s["threads"].append(thread))
         return thread
 
-    async def upload(self, files, mode, threadId=None, title=None, text=None, promptedBy=None):
+    async def upload(self, files, mode, threadId=None, title=None, text=None, promptedBy=None, *, transcript_only=False):
         async with self._uploads:
-            return await self._save_upload(files, mode, threadId, title, text, promptedBy)
+            return await self._save_upload(files, mode, threadId, title, text, promptedBy, transcript_only)
 
-    async def _save_upload(self, files, mode, threadId, title, text, promptedBy):
+    async def _save_upload(self, files, mode, threadId, title, text, promptedBy, transcript_only=False):
         if mode not in ("historical", "current"):
             raise InputError("Choose historical import or current journal.")
+        if transcript_only and (mode != "current" or len(files) != 1 or Path(files[0].name).suffix.lower() not in AUDIO):
+            raise InputError("Record or upload one audio note for transcription.")
         if len(files) > 30:
             raise InputError("Import up to 30 files at a time.")
         state = self.store.read()
@@ -271,6 +273,8 @@ class Organizer:
                     source["threadId"] = threadId
                 if promptedBy:
                     source["promptedBy"] = promptedBy
+                if transcript_only:
+                    source["transcriptOnly"] = True
                 if markdown is not None:
                     source["title"] = markdown_title(file.name, markdown)
                 if extension in AUDIO:
@@ -362,6 +366,10 @@ class Organizer:
                         "No speech was transcribed. The recording is safe; add a transcript or retry.")
                 self._save_transcription(source_id, result)
                 source = self.source(source_id)
+            if source.get("transcriptOnly"):
+                self._update_source(source_id, status="ready", error=None)
+                diagnostic("source.completed", sourceId=source_id)
+                return
             self._update_source(source_id, status="analyzing", error=None)
             diagnostic("source.stage", sourceId=source_id, stage="analyzing")
             state = self.store.read()

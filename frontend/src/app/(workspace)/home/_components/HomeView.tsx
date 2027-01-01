@@ -1,16 +1,19 @@
 "use client";
 
+import { useState } from "react";
 import { call } from "@/shared/lib/organizer-client";
-import { ConnectionTreePanel } from "@/shared/workspace/components/ConnectionTree";
 import { useWorkspaceContext } from "@/shared/workspace/WorkspaceContext";
 import { HomeToday } from "./HomeToday";
+import { HomeTodoPlanner } from "./HomeTodoPlanner";
 import { HomeTodos } from "./HomeTodos";
 import styles from "./home.module.css";
 
 const laneOrder = { Now: 0, Next: 1, Later: 2 };
 
 export function HomeView() {
-  const { act, busy, confirmed, go, manual, setModal, tasks, work } = useWorkspaceContext();
+  const { act, busy, captureThread, confirmed, go, manual, setModal, state, tasks, work } = useWorkspaceContext();
+  const [recordingForTodos, setRecordingForTodos] = useState(false);
+  const reflection = captureThread ? state?.sources.filter((source) => source.threadId === captureThread).at(-1) : undefined;
   const projects = work.filter((item) => item.kind === "project" && !item.done)
     .sort((a, b) => laneOrder[a.lane] - laneOrder[b.lane]);
   const goals = confirmed.filter((item) => item.kind === "goal" && (item.directionType ?? "goal") === "goal" && !item.done)
@@ -22,8 +25,8 @@ export function HomeView() {
         <h1>Focus</h1>
       </header>
 
-      <HomeToday />
-      <ConnectionTreePanel scope="home" />
+      <HomeTodoPlanner reflection={reflection} recordingForTodos={recordingForTodos} setRecordingForTodos={setRecordingForTodos} />
+      <HomeToday source={reflection} recordingForTodos={recordingForTodos} />
 
       <div className={styles.columns}>
         <div className={styles.work}>

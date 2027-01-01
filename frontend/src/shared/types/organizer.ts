@@ -179,7 +179,12 @@ export type Workspace = {
 export type NotionSelection = { id: string; type: "page" | "data_source" | "database" };
 export type NotionState = { selected: NotionSelection[]; syncOnOpen: boolean; busy: boolean; lastAttempt?: string; lastSuccess?: string; error?: string; summary?: { imported: number; updated: number; unchanged: number; excluded: number } };
 export type Topic = {id:string;title:string;description:string;createdAt:string};
-export type Todo = { id: string; title: string; done: boolean; createdAt: string; completedAt?: string };
+export type TodoFocus = "creative" | "productive";
+export type TodoJournal = { sourceId: string; version: number; quote: string };
+export type Todo = {
+  id: string; title: string; done: boolean; createdAt: string; completedAt?: string;
+  focus?: TodoFocus; journal?: TodoJournal; taskId?: string;
+};
 export const emptyWorkspace = (): Workspace => ({
   version: 1,
   sources: [],
@@ -200,31 +205,43 @@ export function evidenceExists(text: string, quote: string) {
     text.replace(/\s+/gu, " ").includes(quote.replace(/\s+/gu, " ").trim())
   );
 }
-export function passageStart(
+export function passageTiming(
   source: Pick<Source, "text" | "segments">,
   quote: string,
-): number | undefined {
+): { start: number; end?: number } | undefined {
   if (!evidenceExists(source.text, quote)) return;
   const text = source.text.replace(/\s+/gu, " ");
   const normalizedQuote = quote.replace(/\s+/gu, " ").trim();
-  const start = text.indexOf(normalizedQuote);
+  const begin = text.indexOf(normalizedQuote);
+  const final = begin + normalizedQuote.length - 1;
+  let start: number | undefined;
   let cursor = 0;
   for (const segment of source.segments) {
     const passage = segment.text.replace(/\s+/gu, " ").trim();
-    if (!passage || !Number.isFinite(segment.start) || segment.start < 0)
-      continue;
+    if (!passage || !Number.isFinite(segment.start) || segment.start < 0) continue;
     const offset = text.indexOf(passage, cursor);
     if (offset < 0) continue;
-    if (offset <= start && offset + passage.length > start) {
-      // Older recordings only have a timestamp for the whole segment.
-      const wordIndex = passage.slice(0, start - offset).split(" ").length - 1;
-      return segment.wordStarts?.[wordIndex] ?? segment.start;
-    }
-    if (offset > start && offset < start + normalizedQuote.length)
-      return segment.start;
     cursor = offset + passage.length;
+    if (start === undefined && offset <= begin && begin < cursor) {
+      const wordIndex = passage.slice(0, begin - offset).split(" ").length - 1;
+      start = segment.wordStarts?.[wordIndex] ?? segment.start;
+    } else if (start === undefined && begin < offset && offset <= final) {
+      start = segment.start;
+    }
+    if (start !== undefined && offset <= final && final < cursor) {
+      const finalWord = passage.slice(0, final - offset + 1).split(" ").length - 1;
+      const end = segment.wordStarts?.[finalWord + 1] ?? segment.end;
+      return { start, end: end !== undefined && Number.isFinite(end) && end > start ? end : undefined };
+    }
+    if (offset > final) break;
   }
+  return start === undefined ? undefined : { start };
 }
+
+export function passageStart(source: Pick<Source, "text" | "segments">, quote: string) {
+  return passageTiming(source, quote)?.start;
+}
+
 export function words(text: string) {
   const stop = new Set(
     "this that with from have just want about would could should been they them then what when where there your does some into also more only very myself really think like know".split(

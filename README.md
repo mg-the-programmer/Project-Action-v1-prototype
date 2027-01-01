@@ -69,6 +69,12 @@ The first backend to connect to an uninitialized cloud workspace imports the lat
 
 Start the frontend in a second terminal with `bun run --cwd frontend app:frontend`. Open [Journals & notes](http://127.0.0.1:3000/journals), check a recent entry, and play an original recording.
 
+### Import directly from Mac Voice Memos
+
+Run `./macos/install.sh` from the repository root to build and install the **Project Action** Share extension in your Applications folder. The installer uses the Mac's Swift toolchain. Keep the Project Action backend running on port 8000.
+
+In Voice Memos, select a recording and choose **Share → Project Action → Import recording**. Project Action saves it as an imported journal and sends its suggestions to the Review inbox after processing. If the option is hidden, open the installed **Project Action** app once, then check **Share → Edit Extensions…** in Voice Memos.
+
 ### Check which workspace the backend is using
 
 The app header shows **Saved in Supabase** when the running backend is connected to the live cloud workspace. You can also query the backend from a Mac terminal.

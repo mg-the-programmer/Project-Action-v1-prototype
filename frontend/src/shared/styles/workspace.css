@@ -640,20 +640,6 @@
 .oa-root .oa-tabs .selected {
   background: var(--wash);
 }
-.oa-review-card {
-  padding: 23px 25px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel);
-  margin-bottom: 16px;
-}
-.oa-review-card h2 {
-  margin: 12px 0 8px;
-  font-size: 18px;
-}
-.oa-review-card > p {
-  font-size: 14px;
-}
 .oa-record {
   padding: 22px 0;
   border-bottom: 1px solid var(--line);

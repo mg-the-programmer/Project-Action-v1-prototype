@@ -12,14 +12,14 @@ from .config import DEFAULT_ORIGINS
 from .logging import diagnostic, failure_details, request_id
 
 def _route_shape(path):
-    singles = {'workspace', 'threads', 'notion', 'upload', 'todos', 'capture/sources', 'sources/search', 'journals/retranscribe', 'items', 'topics', 'context', 'ask',
+    singles = {'workspace', 'threads', 'notion', 'upload', 'todos', 'todos/plan', 'capture/sources', 'sources/search', 'journals/retranscribe', 'items', 'topics', 'context', 'ask',
                'baseline', 'links', 'preferences', 'export', 'backup', 'restore', 'import-existing', 'notion/sync', 'notion/open', 'recall',
                'cloud-backup', 'cloud-backup/snapshots', 'cloud-backup/restore'}
     if path in singles:
         return '/api/'+path
     if re.fullmatch(r'sources/[\w-]+/notes(?:/[\w-]+)?', path, re.ASCII):
         return '/api/sources/:id/notes' + ('/:id' if len(path.split('/')) == 4 else '')
-    for pattern, replacement in [(r'sources/[\w-]+(?:/(?:retry|audio|original|transcript|today-plan))?', None), (r'threads/[\w-]+/(?:finish|reopen)', None), (r'moments/[\w-]+/recreate', None), (r'recreations/[\w-]+/image', None), (r'(?:topics|items|links|todos)/[\w-]+', None)]:
+    for pattern, replacement in [(r'sources/[\w-]+(?:/(?:retry|audio|original|transcript|today-plan|reflection-sketch))?', None), (r'threads/[\w-]+/(?:finish|reopen)', None), (r'moments/[\w-]+/recreate', None), (r'recreations/[\w-]+/image', None), (r'(?:topics|items|links|todos)/[\w-]+', None)]:
         if re.fullmatch(pattern, path, re.ASCII):
             parts = path.split('/')
             parts[1] = ':id'
